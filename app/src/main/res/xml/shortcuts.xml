@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="new_alarm" android:enabled="true" android:icon="@drawable/ic_launcher" android:shortcutShortLabel="منبه جديد" android:shortcutLongLabel="إضافة منبه جديد">
+        <intent android:action="com.musa.alarmpro.NEW_ALARM" android:targetPackage="com.musa.alarmpro" android:targetClass="com.musa.alarmpro.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut android:shortcutId="nap20" android:enabled="true" android:icon="@drawable/ic_launcher" android:shortcutShortLabel="قيلولة 20د" android:shortcutLongLabel="قيلولة سريعة 20 دقيقة">
+        <intent android:action="com.musa.alarmpro.NAP20" android:targetPackage="com.musa.alarmpro" android:targetClass="com.musa.alarmpro.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
