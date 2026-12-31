@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MusaAlarm" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">#05070F</item>
+        <item name="android:statusBarColor">#05070F</item>
+        <item name="android:navigationBarColor">#05070F</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>
