@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_alarm_short">منبه جديد</string>
+    <string name="shortcut_new_alarm_long">إضافة منبه جديد</string>
+    <string name="shortcut_nap20_short">قيلولة 20د</string>
+    <string name="shortcut_nap20_long">قيلولة سريعة 20 دقيقة</string>
+</resources>
