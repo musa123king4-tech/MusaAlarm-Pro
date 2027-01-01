@@ -39,13 +39,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** خط Tajawal العربي (OFL) مضمّن كمورد. */
-val Tajawal = FontFamily(
-    Font(R.font.tajawal_regular, FontWeight.Normal),
-    Font(R.font.tajawal_medium, FontWeight.Medium),
-    Font(R.font.tajawal_bold, FontWeight.Bold),
-    Font(R.font.tajawal_extrabold, FontWeight.ExtraBold)
-)
+/** خط النظام العربي — ملفات الخط الثنائية لا تمر عبر أداة الرفع الحالية. */
+val Tajawal = FontFamily.SansSerif
 
 /** مرحلة اليوم: تدرّج السماء يتغير فجرًا وظهرًا ومغربًا وليلًا. */
 enum class DayPhase(val label: String, val top: Color, val bottom: Color, val orb: Color, val isSun: Boolean, val dark: Boolean) {
