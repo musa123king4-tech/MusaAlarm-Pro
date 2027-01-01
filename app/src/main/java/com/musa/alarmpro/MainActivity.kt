@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
@@ -112,8 +113,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * صفحة المنبهات بـJetpack Compose (إعادة بناء من الصفر).
- * بقية الصفحات (النوم/رفيقي/الإعدادات) تفتح الشاشات الحالية مؤقتًا حتى اعتماد التصميم.
+ * الواجهة كاملة بـJetpack Compose: المنبهات/النوم/رفيقي/الإعدادات + أدوات منفصلة.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,19 +150,29 @@ private data class NavItem(val label: String, val icon: ImageVector)
 @Composable
 private fun AlarmsRoot() {
     val ctx = LocalContext.current
-    val theme = remember { Themes.byId(Store.themeId(ctx)) }
+    var theme by remember {
+        val base = Themes.byId(Store.themeId(ctx))
+        val custom = Store.customAccent(ctx)
+        mutableStateOf(if (custom != 0) base.copy(accent = custom) else base)
+    }
+    var tab by remember { mutableIntStateOf(0) }
+    var toolsOpen by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
-        while (true) { nowMs = System.currentTimeMillis(); delay(1000) }
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            ToolsState.tick(ctx)
+            delay(1000)
+        }
     }
     val phase = DayPhase.now(Calendar.getInstance().apply { timeInMillis = nowMs }
         .get(Calendar.HOUR_OF_DAY))
     val palette = rememberPalette(theme, phase)
-    val animationsOn = remember { Store.bool(ctx, "animations", true) }
+    var animationsOn by remember { mutableStateOf(Store.bool(ctx, "animations", true)) }
 
     var alarms by remember { mutableStateOf(Store.loadAlarms(ctx)) }
     fun reload() { alarms = Store.loadAlarms(ctx) }
-    // تحديث عند العودة من المحرر/الصفحات القديمة
+    // تحديث عند العودة من المحرر
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
@@ -198,11 +208,16 @@ private fun AlarmsRoot() {
                             style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
                         )
                     }
-                    IconButton(onClick = { showSearch = !showSearch; if (!showSearch) search = "" }) {
-                        Icon(Icons.Filled.Search, "بحث", tint = palette.onSky)
+                    IconButton(onClick = { toolsOpen = true }) {
+                        Icon(Icons.Filled.Build, "الأدوات", tint = palette.onSky)
+                    }
+                    if (tab == 0) {
+                        IconButton(onClick = { showSearch = !showSearch; if (!showSearch) search = "" }) {
+                            Icon(Icons.Filled.Search, "بحث", tint = palette.onSky)
+                        }
                     }
                 }
-                AnimatedVisibility(showSearch, enter = fadeIn() + slideInVertically(),
+                AnimatedVisibility(showSearch && tab == 0, enter = fadeIn() + slideInVertically(),
                     exit = fadeOut()) {
                     OutlinedTextField(
                         value = search, onValueChange = { search = it },
@@ -223,7 +238,24 @@ private fun AlarmsRoot() {
                     .filter { search.isBlank() || it.label.contains(search, true) }
                     .sortedWith(compareBy({ it.hour }, { it.minute }))
 
-                LazyColumn(
+                if (tab != 0) {
+                    Box(Modifier.weight(1f)) {
+                        when (tab) {
+                            1 -> SleepPage(palette, nowMs)
+                            2 -> CompanionPage(palette, animationsOn)
+                            else -> SettingsPage(
+                                palette,
+                                onThemeChange = { t ->
+                                    val custom = Store.customAccent(ctx)
+                                    theme = if (custom != 0) t.copy(accent = custom) else t
+                                },
+                                onOpenTools = { toolsOpen = true },
+                                onAlarmsChanged = { reload() },
+                                onAnimationsChange = { animationsOn = it }
+                            )
+                        }
+                    }
+                } else LazyColumn(
                     Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -232,6 +264,23 @@ private fun AlarmsRoot() {
                     item {
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
+                            when (Store.clockStyle(ctx)) {
+                                ClockStyle.ANALOG -> {
+                                    AnalogClockNow(palette, nowMs)
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                                ClockStyle.BOTH -> {
+                                    AnalogClockNow(palette, nowMs, 110.dp)
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                ClockStyle.WORDS -> {
+                                    Text(clockWords(nowMs),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = palette.onSky)
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                ClockStyle.DIGITAL -> {}
+                            }
                             if (next != null) {
                                 Text("المنبه القادم • ${next.first.label}",
                                     style = MaterialTheme.typography.labelLarge,
@@ -252,7 +301,7 @@ private fun AlarmsRoot() {
                         }
                     }
                     // ===== رفيق مضغوط (من الخطة الأولى) =====
-                    item { CompanionStrip(palette) }
+                    item { Box(Modifier.bounceClick { tab = 2 }) { CompanionStrip(palette) } }
                     // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
                     item {
                         Column {
@@ -314,16 +363,11 @@ private fun AlarmsRoot() {
                 }
 
                 // ===== شريط سفلي: أربع صفحات =====
-                BottomBar(palette) { idx ->
-                    if (idx != 0) {
-                        ctx.startActivity(Intent(ctx, LegacyActivity::class.java)
-                            .putExtra("section", idx))
-                    }
-                }
+                BottomBar(palette, tab) { idx -> tab = idx }
             }
 
             // ===== زر إضافة عائم =====
-            FloatingActionButton(
+            if (tab == 0) FloatingActionButton(
                 onClick = {
                     editing = AlarmItem(hour = 7, minute = 0)
                     showSheet = true
@@ -353,6 +397,11 @@ private fun AlarmsRoot() {
                         ctx.startActivity(Intent(ctx, EditorActivity::class.java)
                             .putExtra("alarm_id", draft.id))
                     })
+            }
+
+            // ===== شاشة الأدوات المنفصلة =====
+            if (toolsOpen) {
+                ToolsScreen(palette, animationsOn, nowMs) { toolsOpen = false; reload() }
             }
 
             // ===== ترحيب الصلاحيات خطوة خطوة (أول تشغيل) =====
@@ -482,7 +531,7 @@ private fun AlarmCard(
 }
 
 @Composable
-private fun BottomBar(palette: Palette, onPick: (Int) -> Unit) {
+private fun BottomBar(palette: Palette, selectedTab: Int, onPick: (Int) -> Unit) {
     val items = listOf(
         NavItem("المنبهات", Icons.Filled.Alarm),
         NavItem("النوم", Icons.Filled.Bedtime),
@@ -497,7 +546,7 @@ private fun BottomBar(palette: Palette, onPick: (Int) -> Unit) {
         horizontalArrangement = Arrangement.SpaceAround
     ) {
         items.forEachIndexed { i, item ->
-            val selected = i == 0
+            val selected = i == selectedTab
             val bg by animateColorAsState(
                 if (selected) palette.primary else Color.Transparent, label = "navBg")
             Column(
