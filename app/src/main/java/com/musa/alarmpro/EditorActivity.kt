@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlashOn
@@ -211,21 +212,23 @@ class EditorActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { finish() }) {
                                 Icon(Icons.Filled.ArrowBack, "رجوع", tint = palette.onSky)
                             }
-                            Spacer(Modifier.width(4.dp))
-                            Column {
+                            Column(Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     if (isNew) "منبه جديد" else "تعديل المنبه",
                                     style = MaterialTheme.typography.headlineMedium,
-                                    color = palette.onSky
+                                    color = palette.onSky, textAlign = TextAlign.Center
                                 )
                                 Text("خصّصه على كيفك، كل تغيير يُجرَّب فورًا",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.onSkyMuted)
+                                    color = palette.onSkyMuted, textAlign = TextAlign.Center)
                             }
+                            Spacer(Modifier.width(48.dp)) // يوازن زر الرجوع
                         }
                     }
 
@@ -301,7 +304,9 @@ class EditorActivity : ComponentActivity() {
                                 Triple("tree", "رفيقي", Icons.Filled.Spa),
                                 Triple("legend", "أسطورة", Icons.Filled.AutoAwesome))
                             val ctxIcons = androidx.compose.ui.platform.LocalContext.current
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            FlowRow(Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp,
+                                    Alignment.CenterHorizontally),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 iconOptions.forEach { (key, label, icon) ->
                                     val unlocked = Unlocks.iconUnlocked(ctxIcons, key)
@@ -463,11 +468,14 @@ class EditorActivity : ComponentActivity() {
                                         Icon(if (sel) Icons.Filled.Check else Icons.Filled.PlayArrow,
                                             null, tint = palette.accent, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Column(Modifier.weight(1f)) {
+                                        Column(Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(title, style = MaterialTheme.typography.bodyLarge,
-                                                color = palette.onSky, maxLines = 1)
+                                                color = palette.onSky, maxLines = 1,
+                                                textAlign = TextAlign.Center)
                                             Text(kind, style = MaterialTheme.typography.bodyMedium,
-                                                color = palette.onSkyMuted)
+                                                color = palette.onSkyMuted,
+                                                textAlign = TextAlign.Center)
                                         }
                                     }
                                 }
@@ -680,6 +688,42 @@ class EditorActivity : ComponentActivity() {
                         }
                     }
 
+                    // ===== مهام بعد ما تصحى: خاصة بهذا المنبه =====
+                    item {
+                        CollapsibleCard(palette, Icons.Filled.Checklist, "مهام بعد ما تصحى",
+                            "خاصة بهذا المنبه، غير مهمة الإيقاف") {
+                            Text("تظهر قائمة تحقق بعد إيقاف هذا المنبه وحتى بعد غفوته، حتى ما تنسى أشياءك.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onSkyMuted, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(10.dp))
+                            val modeOptions = listOf(
+                                "default" to "الافتراضية العامة",
+                                "own" to "خاصة بهذا المنبه",
+                                "off" to "بدون مهام")
+                            WrapChips(palette, modeOptions.map { it.second },
+                                selected = { modeOptions[it].first == a.wakeTasksMode }) { i ->
+                                a.wakeTasksMode = modeOptions[i].first; bump()
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            when (a.wakeTasksMode) {
+                                "own" -> WakeTasksListEditor(palette, a.wakeTasks) { list ->
+                                    a.wakeTasks = list
+                                }
+                                "off" -> Text("ما تظهر أي مهام بعد هذا المنبه.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.onSkyMuted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth())
+                                else -> Text("تظهر القائمة الافتراضية من الإعدادات. اختر «خاصة بهذا المنبه» لمهام مختلفة له وحده.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.onSkyMuted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+
                     item {
                         CollapsibleCard(palette, Icons.Filled.CalendarMonth, "الصلاة والأذكار",
                             "ربط يومي وذكر بعد الإيقاف") {
@@ -745,13 +789,15 @@ class EditorActivity : ComponentActivity() {
                             SliderRow(palette, "إيقاف تلقائي بعد", "${a.autoStopMin} دقيقة",
                                 a.autoStopMin, 1, 30) { v -> a.autoStopMin = v; bump() }
                             Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.Palette, null, tint = palette.accent,
                                     modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("مظهر شاشة الرنين",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = palette.onSky)
+                                    color = palette.onSky, textAlign = TextAlign.Center)
                             }
                             Spacer(Modifier.height(10.dp))
                             RingingThemeRow(palette, a.themeId) { id ->
@@ -855,6 +901,7 @@ class EditorActivity : ComponentActivity() {
     @Composable
     private fun RingingThemeRow(palette: Palette, selectedId: String, onPick: (String) -> Unit) {
         androidx.compose.foundation.layout.FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {

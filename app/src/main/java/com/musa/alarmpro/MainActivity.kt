@@ -279,16 +279,18 @@ private fun AlarmsRoot() {
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("منبّه موسى", style = MaterialTheme.typography.headlineMedium,
-                            color = palette.onSky)
+                            color = palette.onSky, textAlign = TextAlign.Center)
                         Text(
                             remember {
                                 SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date()) +
                                     " • ${LiveData.hijriToday()}"
                             } +
                                 (weather?.let { " • ${it.summary()}" } ?: " • ${phase.label}"),
-                            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
+                            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
+                            textAlign = TextAlign.Center
                         )
                     }
                     IconButton(onClick = { tab = "settings" }) {
@@ -410,12 +412,15 @@ private fun AlarmsRoot() {
                     item { DeleteAllSmallRow(palette, alarms.size) { reload() } }
                     // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
                     item {
-                        Column {
+                        Column(Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("قوالب جاهزة", style = MaterialTheme.typography.labelLarge,
-                                color = palette.onSkyMuted)
+                                color = palette.onSkyMuted, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(8.dp))
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp,
+                                    Alignment.CenterHorizontally),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 val templates = listOf(

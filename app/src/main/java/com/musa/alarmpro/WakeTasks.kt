@@ -49,14 +49,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * مهام أول ما يصحى موسى: قائمة يجهّزها في الإعدادات، وتظهر كقائمة تحقق
- * بعد إيقاف المنبه (وحتى بعد الغفوة/القيلولة إن فعّلها) حتى لا ينسى أشياءه
+ * مهام أول ما يصحى موسى: لكل منبه مهامه الخاصة من داخل إعداداته، والقائمة
+ * العامة في الإعدادات افتراضية لأي منبه بلا مهام خاصة. تظهر كقائمة تحقق
+ * بعد إيقاف ذلك المنبه (وحتى بعد غفوته/قيلولته إن فعّلها) حتى لا ينسى أشياءه
  * إذا قام يصلي أو طلع. عند كل مهمة دائرة: ضغطها يعلّمها بصح ويشخط النص.
  * إن بقيت مهام غير منجزة يصله تذكير بعد دقائق يختارها، ويتكرر حتى يخلّصها.
  */
@@ -70,6 +72,8 @@ object WakeTasks {
     private const val KEY_PENDING = "wake_tasks_pending"   // ids مفصولة بفواصل
     private const val KEY_DONE = "wake_tasks_done"
     private const val KEY_REMIND_COUNT = "wake_tasks_remind_count"
+    private const val KEY_SESSION_TASKS = "wake_tasks_session"  // لقطة مهام المنبه الذي رن
+    private const val KEY_SESSION_LABEL = "wake_tasks_session_label"
     private const val REQ = 7771
     private const val MAX_REMINDERS = 4
 
@@ -80,11 +84,9 @@ object WakeTasks {
     fun remindMin(ctx: Context) = Store.int(ctx, KEY_REMIND_MIN, 15)
     fun setRemindMin(ctx: Context, v: Int) = Store.setInt(ctx, KEY_REMIND_MIN, v)
 
-    fun list(ctx: Context): List<Task> {
-        val raw = Store.str(ctx, KEY_TASKS)
-        if (raw.isEmpty()) return emptyList()
+    fun parseTasks(arr: JSONArray?): List<Task> {
+        if (arr == null) return emptyList()
         return try {
-            val arr = JSONArray(raw)
             List(arr.length()) {
                 val o = arr.getJSONObject(it)
                 Task(o.optLong("id", it.toLong()), o.optString("text"), o.optBoolean("urgent", false))
@@ -92,11 +94,21 @@ object WakeTasks {
         } catch (_: Exception) { emptyList() }
     }
 
-    fun save(ctx: Context, tasks: List<Task>) {
+    fun tasksToJson(tasks: List<Task>): JSONArray {
         val arr = JSONArray()
         tasks.forEach { arr.put(JSONObject().put("id", it.id).put("text", it.text).put("urgent", it.urgent)) }
-        Store.setStr(ctx, KEY_TASKS, arr.toString())
+        return arr
     }
+
+    /** القائمة الافتراضية العامة من الإعدادات. */
+    fun list(ctx: Context): List<Task> {
+        val raw = Store.str(ctx, KEY_TASKS)
+        if (raw.isEmpty()) return emptyList()
+        return try { parseTasks(JSONArray(raw)) } catch (_: Exception) { emptyList() }
+    }
+
+    fun save(ctx: Context, tasks: List<Task>) =
+        Store.setStr(ctx, KEY_TASKS, tasksToJson(tasks).toString())
 
     fun add(ctx: Context, text: String): List<Task> {
         val clean = text.trim()
@@ -114,13 +126,23 @@ object WakeTasks {
     private fun setIds(ctx: Context, key: String, v: List<Long>) =
         Store.setStr(ctx, key, v.joinToString(","))
 
-    /** تبدأ جلسة جديدة عند إيقاف منبه. ترجع true إن ظهرت القائمة. */
-    fun startSession(ctx: Context, alarmLabel: String): Boolean {
+    /**
+     * تبدأ جلسة جديدة عند إيقاف منبه بعينه: مهامه الخاصة إن اختارها،
+     * أو الافتراضية العامة، أو لا شيء إن أطفأها لهذا المنبه.
+     * تُحفظ لقطة المهام حتى تبقى القائمة خاصة بذلك المنبه مهما تغيرت الإعدادات.
+     */
+    fun startSession(ctx: Context, alarm: AlarmItem): Boolean {
         if (!enabled(ctx)) return false
-        val isNap = alarmLabel.contains("قيلولة") || alarmLabel.contains("غفوة")
+        val isNap = alarm.label.contains("قيلولة") || alarm.label.contains("غفوة")
         if (isNap && !afterNap(ctx)) return false
-        val tasks = list(ctx)
+        val tasks = when (alarm.wakeTasksMode) {
+            "off" -> emptyList()
+            "own" -> alarm.wakeTasks
+            else -> list(ctx)
+        }
         if (tasks.isEmpty()) return false
+        Store.setStr(ctx, KEY_SESSION_TASKS, tasksToJson(tasks).toString())
+        Store.setStr(ctx, KEY_SESSION_LABEL, alarm.label)
         setIds(ctx, KEY_PENDING, tasks.map { it.id })
         setIds(ctx, KEY_DONE, emptyList())
         Store.setInt(ctx, KEY_REMIND_COUNT, 0)
@@ -128,7 +150,15 @@ object WakeTasks {
         return true
     }
 
+    fun sessionLabel(ctx: Context): String = Store.str(ctx, KEY_SESSION_LABEL)
+
     fun sessionTasks(ctx: Context): List<Task> {
+        val raw = Store.str(ctx, KEY_SESSION_TASKS)
+        if (raw.isNotEmpty()) {
+            val snap = try { parseTasks(JSONArray(raw)) } catch (_: Exception) { emptyList() }
+            if (snap.isNotEmpty()) return snap
+        }
+        // جلسات قديمة قبل اللقطة: ids من القائمة العامة
         val pending = ids(ctx, KEY_PENDING).toSet()
         return list(ctx).filter { it.id in pending }
     }
@@ -148,6 +178,8 @@ object WakeTasks {
             cancelReminder(ctx)
             setIds(ctx, KEY_PENDING, emptyList())
             setIds(ctx, KEY_DONE, emptyList())
+            Store.setStr(ctx, KEY_SESSION_TASKS, "")
+            Store.setStr(ctx, KEY_SESSION_LABEL, "")
         }
         return nowDone
     }
@@ -197,7 +229,7 @@ class WakeTasksReceiver : BroadcastReceiver() {
     }
 }
 
-// ===== بطاقة الإعدادات: تجهيز المهام =====
+// ===== بطاقة الإعدادات: القائمة الافتراضية العامة =====
 
 @Composable
 fun WakeTasksSettingsCard(palette: Palette) {
@@ -205,15 +237,10 @@ fun WakeTasksSettingsCard(palette: Palette) {
     var enabled by remember { mutableStateOf(WakeTasks.enabled(ctx)) }
     var afterNap by remember { mutableStateOf(WakeTasks.afterNap(ctx)) }
     var remindMin by remember { mutableStateOf(WakeTasks.remindMin(ctx)) }
-    val tasks = remember { mutableStateListOf<WakeTasks.Task>().apply { addAll(WakeTasks.list(ctx)) } }
-    var newText by remember { mutableStateOf("") }
-    var newUrgent by remember { mutableStateOf(false) }
-
-    fun persist() = WakeTasks.save(ctx, tasks.toList())
 
     SoftCard(palette) {
-        CardHead(palette, Icons.Filled.Checklist, "مهام أول ما تصحى",
-            "تظهر بعد إيقاف المنبه حتى ما تنسى أشياءك")
+        CardHead(palette, Icons.Filled.Checklist, "مهام أول ما تصحى — الافتراضية",
+            "لأي منبه ما له مهام خاصة؛ الخاصة تُضبط من داخل المنبه نفسه")
         Spacer(Modifier.height(6.dp))
         SwitchRow(palette, "إظهار المهام بعد الصحوات", "قائمة تحقق تعلّم عليها بنفسك", enabled) { v ->
             enabled = v; WakeTasks.setEnabled(ctx, v)
@@ -221,92 +248,11 @@ fun WakeTasksSettingsCard(palette: Palette) {
         SwitchRow(palette, "حتى بعد الغفوة والقيلولة", "مو بس منبه الصباح", afterNap) { v ->
             afterNap = v; WakeTasks.setAfterNap(ctx, v)
         }
-        Spacer(Modifier.height(8.dp))
-        Text("مهامك بالترتيب", style = MaterialTheme.typography.titleMedium, color = palette.onSky)
-        Spacer(Modifier.height(8.dp))
-        if (tasks.isEmpty()) {
-            Text("ما عندك مهام بعد — أضف أول مهمة تحت، مثل: آخذ مفاتيحي ومحفظتي قبل ما أطلع.",
-                style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
-            Spacer(Modifier.height(8.dp))
-        }
-        tasks.forEachIndexed { i, task ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(palette.card, RoundedCornerShape(16.dp))
-                    .border(1.dp, palette.cardBorder, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("${i + 1}", style = MaterialTheme.typography.titleMedium,
-                    color = palette.accent, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(task.text, style = MaterialTheme.typography.bodyLarge,
-                        color = palette.onSky)
-                    Text(if (task.urgent) "مهمة مرة — لازم تسويها" else "عادية — يمديك تطلع وما تسويها",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (task.urgent) Color(0xFFFF8A65) else palette.onSkyMuted,
-                        fontWeight = if (task.urgent) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
-                            tasks[i] = task.copy(urgent = !task.urgent); persist()
-                        }.padding(vertical = 2.dp))
-                }
-                IconButton(onClick = {
-                    if (i > 0) { val t = tasks.removeAt(i); tasks.add(i - 1, t); persist() }
-                }, enabled = i > 0) {
-                    Icon(Icons.Filled.KeyboardArrowUp, "ارفع", tint = palette.onSky)
-                }
-                IconButton(onClick = {
-                    if (i < tasks.lastIndex) { val t = tasks.removeAt(i); tasks.add(i + 1, t); persist() }
-                }, enabled = i < tasks.lastIndex) {
-                    Icon(Icons.Filled.KeyboardArrowDown, "نزّل", tint = palette.onSky)
-                }
-                IconButton(onClick = { tasks.removeAt(i); persist() }) {
-                    Icon(Icons.Filled.Delete, "احذف", tint = Color(0xFFFF6B6B))
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = newText, onValueChange = { newText = it },
-                placeholder = { Text("مهمة جديدة…") },
-                shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
-                singleLine = true, modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier.size(52.dp).clip(CircleShape).background(palette.primary)
-                    .clickable {
-                        val clean = newText.trim()
-                        if (clean.isNotEmpty() && tasks.none { it.text == clean }) {
-                            tasks.add(WakeTasks.Task(System.currentTimeMillis(), clean, newUrgent))
-                            persist(); newText = ""
-                        } else if (clean.isNotEmpty()) {
-                            Toast.makeText(ctx, "المهمة موجودة أصلًا", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Add, "أضف", tint = Color.White, modifier = Modifier.size(26.dp)) }
-        }
-        Spacer(Modifier.height(10.dp))
-        WrapChips(palette, listOf("عادية — يمديك تطلع وما تسويها", "مهمة مرة — لازم تسويها"),
-            selected = { (it == 1) == newUrgent }) { i -> newUrgent = i == 1 }
-        Spacer(Modifier.height(12.dp))
-        Text("أمثلة سريعة — اضغط تضيفها", style = MaterialTheme.typography.bodyMedium,
-            color = palette.onSkyMuted)
-        Spacer(Modifier.height(8.dp))
-        val examples = listOf("أتوضأ وأصلي", "آخذ مفاتيحي ومحفظتي", "أشرب كوب ماء",
-            "أجهّز أغراض المدرسة", "أفتح الشباك وأتنفس")
-        WrapChips(palette, examples, selected = { i -> tasks.any { it.text == examples[i] } }) { i ->
-            val ex = examples[i]
-            if (tasks.none { it.text == ex }) {
-                tasks.add(WakeTasks.Task(System.currentTimeMillis() + i, ex)); persist()
-            }
-        }
+        WakeTasksListEditor(palette, WakeTasks.list(ctx)) { WakeTasks.save(ctx, it) }
         Spacer(Modifier.height(14.dp))
         Text("تذكير بالمهام المتبقية", style = MaterialTheme.typography.titleMedium,
-            color = palette.onSky)
+            color = palette.onSky, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         val remindOptions = listOf(0, 5, 10, 15, 30)
         WrapChips(palette,
@@ -314,6 +260,112 @@ fun WakeTasksSettingsCard(palette: Palette) {
             selected = { remindOptions[it] == remindMin }) { i ->
             remindMin = remindOptions[i]; WakeTasks.setRemindMin(ctx, remindMin)
         }
+    }
+}
+
+/**
+ * محرر قائمة مهام ما بعد الصحوه — يُستعمل للقائمة الافتراضية في الإعدادات
+ * ولمهام كل منبه الخاصة داخل محرره. إضافة وحذف وترتيب وأولوية.
+ */
+@Composable
+fun WakeTasksListEditor(
+    palette: Palette,
+    initial: List<WakeTasks.Task>,
+    onChange: (List<WakeTasks.Task>) -> Unit
+) {
+    val ctx = LocalContext.current
+    val tasks = remember { mutableStateListOf<WakeTasks.Task>().apply { addAll(initial) } }
+    var newText by remember { mutableStateOf("") }
+    var newUrgent by remember { mutableStateOf(false) }
+    fun persist() = onChange(tasks.toList())
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Spacer(Modifier.height(8.dp))
+    Text("مهامك بالترتيب", style = MaterialTheme.typography.titleMedium, color = palette.onSky,
+        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(8.dp))
+    if (tasks.isEmpty()) {
+        Text("ما عندك مهام بعد — أضف أول مهمة تحت، مثل: آخذ مفاتيحي ومحفظتي قبل ما أطلع.",
+            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+    }
+    tasks.forEachIndexed { i, task ->
+        Row(
+            Modifier.fillMaxWidth()
+                .background(palette.card, RoundedCornerShape(16.dp))
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("${i + 1}", style = MaterialTheme.typography.titleMedium,
+                color = palette.accent, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(task.text, style = MaterialTheme.typography.bodyLarge,
+                    color = palette.onSky, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth())
+                Text(if (task.urgent) "مهمة مرة — لازم تسويها" else "عادية — يمديك تطلع وما تسويها",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (task.urgent) Color(0xFFFF8A65) else palette.onSkyMuted,
+                    fontWeight = if (task.urgent) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                        tasks[i] = task.copy(urgent = !task.urgent); persist()
+                    }.padding(vertical = 2.dp))
+            }
+            IconButton(onClick = {
+                if (i > 0) { val t = tasks.removeAt(i); tasks.add(i - 1, t); persist() }
+            }, enabled = i > 0) {
+                Icon(Icons.Filled.KeyboardArrowUp, "ارفع", tint = palette.onSky)
+            }
+            IconButton(onClick = {
+                if (i < tasks.lastIndex) { val t = tasks.removeAt(i); tasks.add(i + 1, t); persist() }
+            }, enabled = i < tasks.lastIndex) {
+                Icon(Icons.Filled.KeyboardArrowDown, "نزّل", tint = palette.onSky)
+            }
+            IconButton(onClick = { tasks.removeAt(i); persist() }) {
+                Icon(Icons.Filled.Delete, "احذف", tint = Color(0xFFFF6B6B))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = newText, onValueChange = { newText = it },
+            placeholder = { Text("مهمة جديدة…") },
+            shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
+            singleLine = true, modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier.size(52.dp).clip(CircleShape).background(palette.primary)
+                .clickable {
+                    val clean = newText.trim()
+                    if (clean.isNotEmpty() && tasks.none { it.text == clean }) {
+                        tasks.add(WakeTasks.Task(System.currentTimeMillis(), clean, newUrgent))
+                        persist(); newText = ""
+                    } else if (clean.isNotEmpty()) {
+                        Toast.makeText(ctx, "المهمة موجودة أصلًا", Toast.LENGTH_SHORT).show()
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Filled.Add, "أضف", tint = Color.White, modifier = Modifier.size(26.dp)) }
+    }
+    Spacer(Modifier.height(10.dp))
+    WrapChips(palette, listOf("عادية — يمديك تطلع وما تسويها", "مهمة مرة — لازم تسويها"),
+        selected = { (it == 1) == newUrgent }) { i -> newUrgent = i == 1 }
+    Spacer(Modifier.height(12.dp))
+    Text("أمثلة سريعة — اضغط تضيفها", style = MaterialTheme.typography.bodyMedium,
+        color = palette.onSkyMuted, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(8.dp))
+    val examples = listOf("أتوضأ وأصلي", "آخذ مفاتيحي ومحفظتي", "أشرب كوب ماء",
+        "أجهّز أغراض المدرسة", "أفتح الشباك وأتنفس")
+    WrapChips(palette, examples, selected = { i -> tasks.any { it.text == examples[i] } }) { i ->
+        val ex = examples[i]
+        if (tasks.none { it.text == ex }) {
+            tasks.add(WakeTasks.Task(System.currentTimeMillis() + i, ex)); persist()
+        }
+    }
     }
 }
 
@@ -335,13 +387,19 @@ fun WakeTasksChecklist(palette: Palette): Boolean {
         colors = CardDefaults.cardColors(containerColor = palette.card),
         modifier = Modifier.fillMaxWidth()
             .border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))) {
-        Column(Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Checklist, null, tint = palette.accent,
                     modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(9.dp))
-                Text("مهام أول ما تصحى", style = MaterialTheme.typography.titleLarge,
-                    color = palette.onSky, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("مهام أول ما تصحى", style = MaterialTheme.typography.titleLarge,
+                        color = palette.onSky, textAlign = TextAlign.Center)
+                    val lbl = WakeTasks.sessionLabel(ctx)
+                    if (lbl.isNotBlank()) Text("بعد منبه: $lbl",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onSkyMuted, textAlign = TextAlign.Center)
+                }
                 Text("${tasks.size - left}/${tasks.size}",
                     style = MaterialTheme.typography.titleMedium, color = palette.accent,
                     fontWeight = FontWeight.Bold)
@@ -377,7 +435,7 @@ fun WakeTasksChecklist(palette: Palette): Boolean {
                             modifier = Modifier.size(19.dp))
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (task.urgent && !isDone) Text("لازم تسويها",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color(0xFFFF8A65), fontWeight = FontWeight.Bold)
@@ -386,7 +444,8 @@ fun WakeTasksChecklist(palette: Palette): Boolean {
                         style = MaterialTheme.typography.bodyLarge.copy(
                             textDecoration = if (isDone) TextDecoration.LineThrough else null
                         ),
-                        color = if (isDone) palette.onSkyMuted else palette.onSky
+                        color = if (isDone) palette.onSkyMuted else palette.onSky,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                     )
                     }
                 }
@@ -403,7 +462,8 @@ fun WakeTasksChecklist(palette: Palette): Boolean {
                         "باقي $left — بنذكّرك بعد ${WakeTasks.remindMin(ctx)} دقيقة إن ما خلّصتها"
                     else -> "باقي $left — علّم عليها قبل ما تطلع"
                 },
-                style = MaterialTheme.typography.bodyMedium, color = palette.accent
+                style = MaterialTheme.typography.bodyMedium, color = palette.accent,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
         }
     }

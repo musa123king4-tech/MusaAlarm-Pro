@@ -144,15 +144,18 @@ import kotlin.math.sin
 
 @Composable
 fun PageTitle(palette: Palette, icon: ImageVector, title: String, sub: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(palette.primary.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center
         ) { Icon(icon, null, tint = palette.accent, modifier = Modifier.size(24.dp)) }
         Spacer(Modifier.width(12.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = palette.onSky)
-            Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.headlineMedium, color = palette.onSky,
+                textAlign = TextAlign.Center)
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
+                textAlign = TextAlign.Center)
         }
     }
 }
@@ -161,19 +164,24 @@ fun PageTitle(palette: Palette, icon: ImageVector, title: String, sub: String) {
 fun SoftCard(palette: Palette, content: @Composable () -> Unit) {
     // Box بخلفية مشكّلة بدل Card: بلا طبقة قصّ إضافية لكل بطاقة أثناء التمرير
     Box(Modifier.fillMaxWidth().background(palette.card, RoundedCornerShape(24.dp))) {
-        Column(Modifier.padding(20.dp)) { content() }
+        // المحتوى في النص افتراضيًا (طلب موسى)؛ الصفوف كاملة العرض تبقى كما هي
+        Column(Modifier.fillMaxWidth().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
 }
 
 @Composable
 fun CardHead(palette: Palette, icon: ImageVector, title: String, sub: String = "") {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = palette.accent, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(9.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = palette.onSky)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = palette.onSky,
+                textAlign = TextAlign.Center)
             if (sub.isNotEmpty())
-                Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
+                    textAlign = TextAlign.Center)
         }
     }
 }
@@ -218,10 +226,12 @@ fun SwitchRow(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = palette.onSky,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             if (sub.isNotEmpty())
-                Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         Switch(
             checked = checked, onCheckedChange = onChange,
@@ -246,7 +256,7 @@ fun SliderRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title, style = MaterialTheme.typography.titleMedium, color = palette.onSky,
-                modifier = Modifier.weight(1f)
+                textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
             )
             Text(valueText, style = MaterialTheme.typography.titleMedium, color = palette.accent)
         }
@@ -2730,6 +2740,7 @@ fun CollapsibleCard(palette: Palette, icon: ImageVector, title: String, sub: Str
     SoftCard(palette) {
         Row(Modifier.fillMaxWidth().bounceClick { open = !open },
             verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(22.dp)) // يوازن سهم الطي حتى يبقى العنوان في النص
             Box(Modifier.weight(1f)) { CardHead(palette, icon, title, sub) }
             Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 if (open) "طي القسم" else "فتح القسم", tint = palette.accent,

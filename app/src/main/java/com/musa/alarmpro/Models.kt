@@ -100,7 +100,11 @@ data class AlarmItem(
     var prayerOffsetMin: Int = 0,         // قبل سالب/بعد موجب
     var adhkarMode: String = "",          // morning/evening أو فارغ
     var bgChoice: String = "app",         // app/weather/theme/custom — خلفية شاشة الرنين
-    var bgCustomUri: String = ""          // صورة من جوال المستخدم لخلفية الرنين
+    var bgCustomUri: String = "",         // صورة من جوال المستخدم لخلفية الرنين
+    // مهام ما بعد الصحوه الخاصة بهذا المنبه (غير مهمة الإيقاف): default=القائمة
+    // الافتراضية العامة، own=مهام هذا المنبه وحده، off=بدون مهام
+    var wakeTasksMode: String = "default",
+    var wakeTasks: List<WakeTasks.Task> = emptyList()
 ) {
     fun timeText(): String {
         val h12 = when { hour == 0 -> 12; hour > 12 -> hour - 12; else -> hour }
@@ -162,6 +166,8 @@ data class AlarmItem(
         put("deviceRingtoneUri", deviceRingtoneUri); put("deviceRingtoneTitle", deviceRingtoneTitle)
         put("prayerName", prayerName); put("prayerOffsetMin", prayerOffsetMin); put("adhkarMode", adhkarMode)
         put("bgChoice", bgChoice); put("bgCustomUri", bgCustomUri)
+        put("wakeTasksMode", wakeTasksMode)
+        put("wakeTasks", WakeTasks.tasksToJson(wakeTasks))
     }
     companion object {
         fun fromJson(o: JSONObject): AlarmItem = AlarmItem().apply {
@@ -187,6 +193,9 @@ data class AlarmItem(
             prayerName = o.optString("prayerName",""); prayerOffsetMin = o.optInt("prayerOffsetMin", 0)
             adhkarMode = o.optString("adhkarMode","")
             bgChoice = o.optString("bgChoice","app"); bgCustomUri = o.optString("bgCustomUri","")
+            wakeTasksMode = o.optString("wakeTasksMode","default")
+                .takeIf { it in listOf("default","own","off") } ?: "default"
+            wakeTasks = WakeTasks.parseTasks(o.optJSONArray("wakeTasks"))
         }
     }
 }

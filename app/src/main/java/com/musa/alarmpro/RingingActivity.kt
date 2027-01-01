@@ -394,7 +394,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
             alarm.snoozeUsed = 0; Store.upsert(this, alarm)
         } catch (_: Exception) {}
         RingingService.stop(this)
-        try { WakeTasks.startSession(this, alarm.label) } catch (_: Exception) {}
+        try { WakeTasks.startSession(this, alarm) } catch (_: Exception) {}
         finish()
     }
 
@@ -834,7 +834,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
             return
         }
         Store.recordWake(this, alarm.snoozeUsed, alarm.task != TaskType.NONE || alarm.wheel)
-        WakeTasks.startSession(this, alarm.label)
+        WakeTasks.startSession(this, alarm)
         val snoozes = alarm.snoozeUsed
         alarm.snoozeUsed = 0; Store.upsert(this, alarm)
         RingingService.stop(this)
