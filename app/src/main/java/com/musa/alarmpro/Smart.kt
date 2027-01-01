@@ -381,12 +381,12 @@ object SleepAssistant {
 // ===== واجهة: بطاقة المساعد وورقة الأوامر الصوتية =====
 
 @Composable
-fun SleepAssistantCard(palette: Palette, onApplied: () -> Unit = {}) {
+fun SleepAssistantCard(palette: Palette, onApplied: () -> Unit = {}, onVoiceClick: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var refresh by remember { mutableStateOf(0) }
     val advice = remember(refresh) { SleepAssistant.advice(ctx) }
     SoftCard(palette) {
-        CardHead(palette, Icons.Filled.AutoAwesome, "مساعد النوم الذكي", "يحلّل صحواتك على جهازك فقط")
+        CardHead(palette, Icons.Filled.AutoAwesome, "مساعدك الذكي", "يعمل على جهازك — بلا مفتاح API")
         Spacer(Modifier.height(10.dp))
         Text(advice.morningLine, style = MaterialTheme.typography.bodyLarge, color = palette.accent)
         Spacer(Modifier.height(6.dp))
@@ -399,6 +399,23 @@ fun SleepAssistantCard(palette: Palette, onApplied: () -> Unit = {}) {
                 Icon(Icons.Filled.Snooze, null, tint = palette.accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.onSky)
+            }
+        }
+        val lastCmd = Store.str(ctx, "last_voice_command")
+        if (lastCmd.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("آخر أمر فهمته: «$lastCmd»" +
+                Store.str(ctx, "last_voice_summary").let { if (it.isEmpty()) "" else " — $it" },
+                style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        }
+        if (onVoiceClick != null) {
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onVoiceClick,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Mic, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("كلّمني أو اكتب أمرك", color = Color.White)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -434,7 +451,9 @@ fun VoiceCommandSheet(
     val ctx = LocalContext.current
     var text by remember { mutableStateOf("") }
     var listening by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("قل أمرك أو اكتبه") }
+    var status by remember { mutableStateOf(
+        if (SpeechRecognizer.isRecognitionAvailable(ctx)) "قل أمرك أو اكتبه — يعمل على جهازك بلا مفتاح"
+        else "التعرف الصوتي غير متاح على هذا الجهاز، اكتب الأمر") }
     var result by remember { mutableStateOf<VoiceResult?>(null) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
 
@@ -442,9 +461,16 @@ fun VoiceCommandSheet(
         if (input.isBlank()) return
         text = input
         result = VoiceCommands.parse(ctx, input)
+        Store.setStr(ctx, "last_voice_command", input)
+        Store.setStr(ctx, "last_voice_summary", when (val r = result) {
+            is VoiceResult.Create -> r.summary
+            is VoiceResult.Cancel -> r.summary
+            is VoiceResult.Unknown -> r.reason
+            null -> ""
+        })
     }
 
-    fun startListening() {
+    fun startListening(preferOffline: Boolean = false) {
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
             status = "التعرف الصوتي غير متاح على هذا الجهاز، اكتب الأمر"
             return
@@ -462,11 +488,17 @@ fun VoiceCommandSheet(
                 override fun onError(e: Int) {
                     listening = false
                     status = when (e) {
-                        SpeechRecognizer.ERROR_NO_MATCH -> "ما التقطت كلامًا، جرّب مرة ثانية"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "يحتاج إذن الميكروفون"
+                        SpeechRecognizer.ERROR_NO_MATCH ->
+                            "ما التقطت كلامًا — قرّب الجوال وتكلم بوضوح، أو اكتب الأمر"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                            "يحتاج إذن الميكروفون — فعّله من إعدادات التطبيق أو اكتب الأمر"
                         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                            "تعرف جهازك يحتاج شبكة الآن، أو اكتب الأمر"
-                        else -> "تعذر الاستماع، اكتب الأمر"
+                            "خدمة التعرف تحتاج شبكة الآن، أو اكتب الأمر"
+                        SpeechRecognizer.ERROR_AUDIO -> "مشكلة في الميكروفون، أو اكتب الأمر"
+                        SpeechRecognizer.ERROR_CLIENT -> "الميكروفون مشغول بتطبيق ثانٍ، أو اكتب الأمر"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                            "ما سمعت صوتًا — اضغط المايك وتكلم مباشرة، أو اكتب الأمر"
+                        else -> "تعذر الاستماع (خطأ $e)، اكتب الأمر"
                     }
                 }
                 override fun onResults(b: Bundle?) {
@@ -485,7 +517,9 @@ fun VoiceCommandSheet(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                if (preferOffline) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-SA")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             }
             sr.startListening(intent)
         } catch (e: Exception) {
@@ -510,7 +544,7 @@ fun VoiceCommandSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("أمر صوتي", style = MaterialTheme.typography.titleLarge, color = palette.onSky)
-            Text("التعرف بصوت جهازك؛ بعض الأجهزة تعالجه سحابيًا",
+            Text("يعمل على جهازك بلا مفتاح API؛ تعرّف الصوت من نظام جهازك وبعض الأجهزة تعالجه سحابيًا",
                 style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
                 textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))

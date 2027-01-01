@@ -61,7 +61,8 @@ class RingingService : Service() {
             } catch (_: Exception) {}
 
             if (Store.bool(this, "dnd_alarm", false)) setDnd(true)
-            Effects.startMelody(this, alarm.melody, alarm.volume, alarm.rampSec, alarm.customAudioUri)
+            Effects.startMelody(this, alarm.melody, alarm.volume, alarm.rampSec,
+                if (alarm.melody == Melody.DEVICE) alarm.deviceRingtoneUri else alarm.customAudioUri)
             Effects.startVibrate(this, alarm.vibrate)
             Effects.startTorch(this, alarm.torch)
             if (alarm.tts) speak(alarm)

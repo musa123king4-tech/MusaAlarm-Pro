@@ -162,7 +162,9 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
             alarm = Store.get(this, id) ?: AlarmItem()
             theme = if (alarm.themeId.isNotEmpty()) Themes.byId(alarm.themeId)
                     else Themes.byId(Store.themeId(this))
-            registerReceiver(autoStopReceiver, IntentFilter(RingingService.ACTION_AUTO_STOPPED))
+            androidx.core.content.ContextCompat.registerReceiver(this, autoStopReceiver,
+                IntentFilter(RingingService.ACTION_AUTO_STOPPED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
             if (alarm.wheel) spinWheel() else buildTask()
             startSensors()
             if (alarm.sunriseMin > 0) sunrise()
@@ -194,7 +196,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
             LiveData.cachedWeather(this)?.kind ?: WeatherKind.UNKNOWN,
             Store.cardAlpha(this) / 100f,
             runCatching { AppearanceMode.valueOf(Store.str(this, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
-            Store.int(this, "orb_scale", 70) / 100f)
+            Store.int(this, "orb_scale", 100) / 100f)
         val animationsOn = remember { Store.bool(this, "animations", true) }
         AlarmComposeTheme(palette) {
             // خلفية صلبة معتمة دائمًا تحت كل شيء — الرنين لا يعتمد على الشفافية أبدًا

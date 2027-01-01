@@ -22,12 +22,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +47,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.SportsEsports
@@ -153,7 +158,7 @@ class EditorActivity : ComponentActivity() {
             LiveData.cachedWeather(ctx)?.kind ?: WeatherKind.UNKNOWN,
             Store.cardAlpha(ctx) / 100f,
             runCatching { AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
-            Store.int(ctx, "orb_scale", 70) / 100f)
+            Store.int(ctx, "orb_scale", 100) / 100f)
         val animationsOn = remember { Store.bool(ctx, "animations", true) }
         @Suppress("UNUSED_EXPRESSION") versionState.intValue // إعادة رسم بعد كل تعديل
         val a = alarm
@@ -231,20 +236,33 @@ class EditorActivity : ComponentActivity() {
                                 color = palette.onSky)
                             Spacer(Modifier.height(8.dp))
                             val iconOptions = listOf(
-                                "alarm" to Icons.Filled.Alarm, "sunrise" to Icons.Filled.WbSunny,
-                                "prayer" to Icons.Filled.Mosque, "school" to Icons.Filled.School,
-                                "sport" to Icons.Filled.SportsSoccer, "medicine" to Icons.Filled.Medication,
-                                "travel" to Icons.Filled.Flight, "game" to Icons.Filled.SportsEsports,
-                                "heart" to Icons.Filled.Favorite, "fire" to Icons.Filled.LocalFireDepartment)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                iconOptions.forEach { (key, icon) ->
-                                    Box(Modifier.size(40.dp).clip(CircleShape)
-                                        .background(if (a.icon == key) palette.primary else palette.card)
-                                        .border(1.dp, palette.cardBorder, CircleShape)
-                                        .bounceClick { a.icon = key; bump() },
-                                        contentAlignment = Alignment.Center) {
-                                        Icon(icon, key, tint = Color.White,
-                                            modifier = Modifier.size(19.dp))
+                                Triple("alarm", "منبه", Icons.Filled.Alarm),
+                                Triple("sunrise", "شروق", Icons.Filled.WbSunny),
+                                Triple("prayer", "صلاة", Icons.Filled.Mosque),
+                                Triple("school", "مدرسة", Icons.Filled.School),
+                                Triple("sport", "رياضة", Icons.Filled.SportsSoccer),
+                                Triple("medicine", "دواء", Icons.Filled.Medication),
+                                Triple("travel", "سفر", Icons.Filled.Flight),
+                                Triple("game", "لعب", Icons.Filled.SportsEsports),
+                                Triple("heart", "قلب", Icons.Filled.Favorite),
+                                Triple("fire", "نار", Icons.Filled.LocalFireDepartment))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                iconOptions.forEach { (key, label, icon) ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.width(56.dp)) {
+                                        Box(Modifier.size(48.dp).clip(CircleShape)
+                                            .background(if (a.icon == key) palette.primary else palette.card)
+                                            .border(1.dp, palette.cardBorder, CircleShape)
+                                            .bounceClick { a.icon = key; bump() },
+                                            contentAlignment = Alignment.Center) {
+                                            Icon(icon, label,
+                                                tint = if (a.icon == key) Color.White else palette.onSky,
+                                                modifier = Modifier.size(22.dp))
+                                        }
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(label, style = MaterialTheme.typography.labelMedium,
+                                            color = palette.onSkyMuted, maxLines = 1)
                                     }
                                 }
                             }
@@ -308,21 +326,16 @@ class EditorActivity : ComponentActivity() {
                         CollapsibleCard(palette, Icons.Filled.MusicNote, "النغمة والصوت", "تسجيلات حقيقية بلا موسيقى، اضغط للتجربة") {
                             WrapChips(
                                 palette,
-                                Melody.values().map { m ->
-                                    val locked = !Unlocks.melodyUnlocked(ctx, m)
-                                    cleanName(m.label) + if (locked) " (مقفل)" else ""
-                                },
+                                Melody.values().map { m -> cleanName(m.label) },
                                 selected = { a.melody == Melody.values()[it] }
                             ) { i ->
                                 val m = Melody.values()[i]
-                                if (!Unlocks.melodyUnlocked(ctx, m)) {
-                                    Toast.makeText(
-                                        ctx, "تفتح عند: ${Unlocks.melodyReq[m]?.label}",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } else {
+                                run {
                                     a.melody = m
-                                    if (m == Melody.CUSTOM && a.customAudioUri.isEmpty()) {
+                                    if (m == Melody.DEVICE && a.deviceRingtoneUri.isEmpty()) {
+                                        Toast.makeText(ctx, "اختر نغمة من قائمة نغمات الجهاز تحت",
+                                            Toast.LENGTH_LONG).show()
+                                    } else if (m == Melody.CUSTOM && a.customAudioUri.isEmpty()) {
                                         Toast.makeText(
                                             ctx, "سجّل صوتك أو اختر مقطعًا أولًا",
                                             Toast.LENGTH_LONG
@@ -330,6 +343,69 @@ class EditorActivity : ComponentActivity() {
                                     } else Effects.previewMelody(ctx, m)
                                     bump()
                                 }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text("نغمات الجهاز", style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Text("منبه ورنين وإشعارات جهازك — اضغط للتجربة والحفظ، يُحفظ الرابط فقط",
+                                style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                            Spacer(Modifier.height(8.dp))
+                            val deviceTones = remember {
+                                val out = mutableListOf<Triple<String, String, String>>()
+                                val seen = mutableSetOf<String>()
+                                listOf(
+                                    android.media.RingtoneManager.TYPE_ALARM to "منبه",
+                                    android.media.RingtoneManager.TYPE_RINGTONE to "رنين",
+                                    android.media.RingtoneManager.TYPE_NOTIFICATION to "إشعارات"
+                                ).forEach { (type, kind) ->
+                                    runCatching {
+                                        val rm = android.media.RingtoneManager(ctx).apply { setType(type) }
+                                        val cursor = rm.cursor
+                                        while (cursor.moveToNext()) {
+                                            val title = cursor.getString(
+                                                android.media.RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
+                                            val uri = rm.getRingtoneUri(cursor.position)?.toString() ?: continue
+                                            if (seen.add(uri)) out.add(Triple(title, kind, uri))
+                                        }
+                                    }
+                                }
+                                out.sortedWith(compareBy({ if (it.first.contains("Chirping", true)) 0 else 1 },
+                                    { it.first.lowercase() }))
+                            }
+                            if (deviceTones.none { it.first.contains("Chirping", true) }) {
+                                Text("ملاحظة: «Chirping Beat» غير ظاهرة في نغمات هذا الجهاز.",
+                                    style = MaterialTheme.typography.bodyMedium, color = palette.accent)
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            Column(Modifier.fillMaxWidth().heightIn(max = 280.dp)
+                                .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                deviceTones.forEach { (title, kind, uri) ->
+                                    val sel = a.melody == Melody.DEVICE && a.deviceRingtoneUri == uri
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                        .background(if (sel) palette.primary.copy(alpha = 0.25f) else palette.card)
+                                        .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
+                                        .bounceClick {
+                                            a.melody = Melody.DEVICE
+                                            a.deviceRingtoneUri = uri
+                                            a.deviceRingtoneTitle = title
+                                            Effects.previewDeviceRingtone(ctx, uri)
+                                            bump()
+                                        }.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(if (sel) Icons.Filled.Check else Icons.Filled.PlayArrow,
+                                            null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(title, style = MaterialTheme.typography.bodyLarge,
+                                                color = palette.onSky, maxLines = 1)
+                                            Text(kind, style = MaterialTheme.typography.bodyMedium,
+                                                color = palette.onSkyMuted)
+                                        }
+                                    }
+                                }
+                                if (deviceTones.isEmpty()) Text("لا نغمات جهاز متاحة.",
+                                    color = palette.onSkyMuted)
                             }
                             Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

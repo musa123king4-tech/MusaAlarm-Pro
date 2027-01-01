@@ -34,12 +34,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -215,7 +217,7 @@ private fun AlarmsRoot() {
     var bgMode by remember { mutableStateOf(runCatching {
         BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME)) }
     var transparency by remember { mutableStateOf(Store.cardAlpha(ctx) / 100f) }
-    var orbScale by remember { mutableStateOf(Store.int(ctx, "orb_scale", 70) / 100f) }
+    var orbScale by remember { mutableStateOf(Store.int(ctx, "orb_scale", 100) / 100f) }
     var weather by remember { mutableStateOf(LiveData.cachedWeather(ctx)) }
     LaunchedEffect(Unit) {
         PrayerTimes.appContext = ctx.applicationContext
@@ -368,7 +370,7 @@ private fun AlarmsRoot() {
                     }
                     // ===== رفيق مضغوط (من الخطة الأولى) =====
                     item { Box(Modifier.bounceClick { tab = 2 }) { CompanionStrip(palette) } }
-                    item { SleepAssistantCard(palette) }
+                    item { SleepAssistantCard(palette, onVoiceClick = { showVoice = true }) }
                     item { SystemAlarmCard(palette, nowMs) }
                     // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
                     item {
@@ -427,7 +429,7 @@ private fun AlarmsRoot() {
                                 Scheduler.cancel(ctx, alarm); Store.delete(ctx, alarm.id); reload()
                             })
                     }
-                    item { Spacer(Modifier.height(84.dp)) }
+                    item { Spacer(Modifier.height(190.dp)) } // مساحة حتى لا يغطي المايك و+ آخر بطاقة
                 }
 
                 // ===== شريط سفلي: أربع صفحات =====
@@ -647,42 +649,64 @@ private fun BottomBar(palette: Palette, selectedTab: Int, onPick: (Int) -> Unit)
     }
 }
 
-/** عجلة اختيار وقت دوّارة (ساعات/دقائق) مع التقاط مغناطيسي. */
+/**
+ * عجلة وقت: ارتفاع الصف ثابت، والمربع في المنتصف تمامًا، وسناب عند التوقف.
+ * الرقم المختار هو الأقرب لمركز العجلة فعليًا من معلومات التخطيط، لا تخمين.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun WheelColumn(
     palette: Palette, values: List<String>, initial: Int, onSettle: (Int) -> Unit
 ) {
     val repeat = 40
+    val rowDp = 52
     val start = repeat / 2 * values.size + initial
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start - 2)
+    var settled by remember { mutableIntStateOf(start) }
     LaunchedEffect(state) {
         snapshotFlow { state.isScrollInProgress }.collect { scrolling ->
             if (!scrolling) {
-                val idx = (state.firstVisibleItemIndex + 2) % values.size
-                onSettle((idx + values.size) % values.size)
+                val info = state.layoutInfo
+                val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                val nearest = info.visibleItemsInfo.minByOrNull {
+                    kotlin.math.abs((it.offset + it.size / 2) - center)
+                }
+                if (nearest != null) {
+                    settled = nearest.index
+                    if (nearest.offset + nearest.size / 2 != center) {
+                        state.animateScrollToItem(nearest.index,
+                            -(info.viewportEndOffset - info.viewportStartOffset - nearest.size) / 2)
+                    }
+                    onSettle(((nearest.index % values.size) + values.size) % values.size)
+                }
             }
         }
     }
-    Box(Modifier.height(180.dp).width(84.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxWidth().height(52.dp)
+    Box(Modifier.height((rowDp * 5).dp).width(88.dp), contentAlignment = Alignment.Center) {
+        // مربع التحديد: صف المنتصف بالضبط
+        Box(Modifier.fillMaxWidth().height(rowDp.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(palette.primary.copy(alpha = 0.22f)))
+            .background(palette.primary.copy(alpha = 0.22f))
+            .border(1.dp, palette.primary.copy(alpha = 0.55f), RoundedCornerShape(14.dp)))
         LazyColumn(
             state = state,
+            flingBehavior = rememberSnapFlingBehavior(state),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize()
         ) {
             items(repeat * values.size) { i ->
-                val v = values[i % values.size]
-                val center = state.firstVisibleItemIndex + 2
-                val dist = kotlin.math.abs(i - center)
-                Text(
-                    v,
-                    fontSize = if (dist == 0) 34.sp else 24.sp,
-                    fontWeight = if (dist == 0) FontWeight.ExtraBold else FontWeight.Medium,
-                    color = palette.onSky.copy(alpha = when (dist) { 0 -> 1f; 1 -> 0.55f; else -> 0.28f }),
-                    modifier = Modifier.height(52.dp).padding(top = 6.dp)
-                )
+                val dist = kotlin.math.abs(i - settled)
+                Box(Modifier.height(rowDp.dp).fillMaxWidth(),
+                    contentAlignment = Alignment.Center) {
+                    Text(
+                        values[i % values.size],
+                        fontSize = if (dist == 0) 34.sp else 24.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = if (dist == 0) FontWeight.ExtraBold else FontWeight.Medium,
+                        color = palette.onSky.copy(alpha = when (dist) {
+                            0 -> 1f; 1 -> 0.55f; else -> 0.28f })
+                    )
+                }
             }
         }
     }
@@ -694,7 +718,14 @@ private fun QuickEditSheet(
     palette: Palette, initial: AlarmItem,
     onDismiss: () -> Unit, onSave: (AlarmItem) -> Unit, onFullEdit: (AlarmItem) -> Unit
 ) {
-    var hour by remember { mutableIntStateOf(initial.hour) }
+    var hour12 by remember { mutableIntStateOf(when {
+        initial.hour == 0 -> 12; initial.hour > 12 -> initial.hour - 12; else -> initial.hour }) }
+    var isPm by remember { mutableStateOf(initial.hour >= 12) }
+    val hour: Int = when {
+        hour12 == 12 -> if (isPm) 12 else 0
+        isPm -> hour12 + 12
+        else -> hour12
+    }
     var minute by remember { mutableIntStateOf(initial.minute) }
     var label by remember { mutableStateOf(initial.label) }
     val days = remember {
@@ -720,8 +751,7 @@ private fun QuickEditSheet(
             // العجلة: ساعات يمين، دقائق يسار في RTL تظهر مرتبة بصريًا
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
-                WheelColumn(palette, (0..23).map { val h12 = when { it == 0 -> 12; it > 12 -> it - 12; else -> it }; "$h12" },
-                    hour) { hour = it }
+                WheelColumn(palette, (1..12).map { "$it" }, hour12 - 1) { hour12 = it + 1 }
                 Text(":", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
                     color = palette.onSky, modifier = Modifier.padding(horizontal = 4.dp))
                 WheelColumn(palette, (0..59).map { String.format("%02d", it) },
@@ -729,6 +759,20 @@ private fun QuickEditSheet(
             }
             Text(fmtTime(hour, minute), style = MaterialTheme.typography.titleMedium,
                 color = palette.accent)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "صباحًا (ص)", true to "مساءً (م)").forEach { (pm, label) ->
+                    val sel = isPm == pm
+                    Box(Modifier.clip(RoundedCornerShape(50))
+                        .background(if (sel) palette.primary else palette.card)
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(50))
+                        .bounceClick { isPm = pm }
+                        .padding(horizontal = 18.dp, vertical = 10.dp)) {
+                        Text(label, style = MaterialTheme.typography.labelLarge,
+                            color = if (sel) Color.White else palette.onSky)
+                    }
+                }
+            }
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
                 value = label, onValueChange = { label = it },

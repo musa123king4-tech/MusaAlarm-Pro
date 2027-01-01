@@ -84,7 +84,7 @@ data class Palette(
     val transparency: Float,
     val appearance: AppearanceMode,
     val weather: WeatherKind,
-    val orbScale: Float = 0.7f
+    val orbScale: Float = 1.0f
 )
 
 @Composable
@@ -93,7 +93,7 @@ fun rememberPalette(
     bgMode: BgMode = BgMode.WEATHER_TIME,
     weather: WeatherKind = WeatherKind.UNKNOWN,
     transparency: Float = 0.80f,
-    appearance: AppearanceMode = AppearanceMode.SKY, orbScale: Float = 0.7f
+    appearance: AppearanceMode = AppearanceMode.SKY, orbScale: Float = 1.0f
 ): Palette = remember(theme.id, theme.accent, theme.accent2, phase, bgMode, weather, transparency, appearance, orbScale) {
     val useSky = bgMode == BgMode.WEATHER_TIME || appearance == AppearanceMode.SKY
     var top = if (useSky) phase.top else Color(theme.bg1)
@@ -108,12 +108,17 @@ fun rememberPalette(
     val dark = appearance != AppearanceMode.MINIMAL && (if (useSky) phase.dark else theme.text == android.graphics.Color.WHITE)
     val onSky = if (dark) Color.White else Color(0xFF14213D)
     val alpha = transparency.coerceIn(0.40f, 0.95f)
-    val cardBase = if (appearance == AppearanceMode.GLASS || appearance == AppearanceMode.SKY) onSky else Color(theme.card)
+    // نهارًا: بطاقات فاتحة شبه بيضاء بنص كحلي واضح — لا كحلي على رمادي
+    val cardBase = when {
+        !dark -> Color.White
+        appearance == AppearanceMode.GLASS || appearance == AppearanceMode.SKY -> onSky
+        else -> Color(theme.card)
+    }
     Palette(
         phase = phase, primary = Color(theme.accent), accent = Color(theme.accent2),
         onSky = onSky, onSkyMuted = onSky.copy(alpha = 0.93f),
         card = cardBase.copy(alpha = if (appearance == AppearanceMode.NEON) 0.88f else alpha),
-        cardBorder = if (appearance == AppearanceMode.NEON) Color(theme.accent).copy(alpha = 0.85f) else onSky.copy(alpha = 0.38f),
+        cardBorder = if (appearance == AppearanceMode.NEON) Color(theme.accent).copy(alpha = 0.85f) else onSky.copy(alpha = if (dark) 0.38f else 0.22f),
         sheet = if (dark) Color(0xFF151D38) else Color(0xFFFFFFFF),
         top = top, bottom = bottom, orb = phase.orb, dark = dark,
         transparency = alpha, appearance = appearance, weather = weather, orbScale = orbScale.coerceIn(0.35f, 2.2f)
@@ -175,14 +180,14 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
             // مسار قوسي هادئ للشمس/القمر أعلى الشاشة
-            val ang = PI * (0.15 + 0.55 * t)
-            val cx = w * 0.5f + cos(ang).toFloat() * w * 0.42f
-            val cy = h * 0.20f - sin(ang).toFloat() * h * 0.11f
-            val r = w * 0.045f * palette.orbScale
+            // الشمس/القمر خلف المحتوى دائمًا وفي جهة بعيدة عن ترويسة RTL حتى لا تزاحم التاريخ
+            val cx = w * (0.14f + 0.22f * t)
+            val cy = h * 0.16f - kotlin.math.sin(PI * t).toFloat() * h * 0.05f
+            val r = w * 0.040f * palette.orbScale
             // هالة ناعمة
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(palette.orb.copy(alpha = 0.38f), Color.Transparent),
+                    listOf(palette.orb.copy(alpha = 0.26f), Color.Transparent),
                     center = Offset(cx, cy), radius = r * 2.6f
                 ),
                 radius = r * 2.6f, center = Offset(cx, cy)
@@ -226,7 +231,7 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
             // تعتيم سفلي لتقوية تباين النصوص والأزرار
             drawRect(
                 brush = Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = if (palette.dark) 0.42f else 0.16f)),
+                    listOf(Color.Transparent, Color.Black.copy(alpha = if (palette.dark) 0.42f else 0.05f)),
                     startY = h * 0.52f, endY = h
                 ), size = size
             )

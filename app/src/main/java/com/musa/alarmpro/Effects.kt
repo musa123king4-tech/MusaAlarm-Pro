@@ -35,7 +35,7 @@ object Effects {
     fun startMelody(ctx: Context, melody: Melody, volumePct: Int, rampSec: Int, customUri: String = "") {
         stopMelody()
         currentMelody = melody
-        if (melody == Melody.CUSTOM && customUri.isNotEmpty()) {
+        if ((melody == Melody.CUSTOM || melody == Melody.DEVICE) && customUri.isNotEmpty()) {
             try {
                 mediaPlayer = MediaPlayer().apply {
                     setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
@@ -128,6 +128,12 @@ object Effects {
     fun previewMelody(ctx: Context, melody: Melody) {
         startMelody(ctx, melody, 80, 0)
         handler.postDelayed({ if (currentMelody == melody) stopMelody() }, 3500)
+    }
+
+    /** تجربة نغمة جهاز بـURI فقط دون نسخ ملفها. */
+    fun previewDeviceRingtone(ctx: Context, uri: String) {
+        startMelody(ctx, Melody.DEVICE, 80, 0, uri)
+        handler.postDelayed({ if (currentMelody == Melody.DEVICE) stopMelody() }, 4000)
     }
 
     private fun vibrator(ctx: Context): Vibrator? = try {

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -262,13 +263,15 @@ fun PrimaryBtn(palette: Palette, text: String, icon: ImageVector? = null, onClic
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().height(54.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
     ) {
         if (icon != null) {
             Icon(icon, null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.titleMedium)
+        Text(text, style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center, softWrap = true, maxLines = 2)
     }
 }
 
@@ -520,7 +523,7 @@ fun CompanionPage(palette: Palette, animationsOn: Boolean) {
 
         item {
             SoftCard(palette) {
-                CardHead(palette, Icons.Filled.EmojiEvents, "الإنجازات", "تفتح ثيمات وأصواتًا")
+                CardHead(palette, Icons.Filled.EmojiEvents, "الإنجازات", "تفتح ثيمات — وكل النغمات مفتوحة")
                 Spacer(Modifier.height(10.dp))
                 achievements.forEach { a ->
                     val done = a.cur >= a.target
@@ -744,7 +747,7 @@ fun SettingsPage(
     var bgMode by remember { mutableStateOf(runCatching {
         BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME)) }
     var cardAlpha by remember { mutableIntStateOf(Store.cardAlpha(ctx)) }
-    var orbScale by remember { mutableIntStateOf(Store.int(ctx, "orb_scale", 70)) }
+    var orbScale by remember { mutableIntStateOf(Store.int(ctx, "orb_scale", 100)) }
     fun pushAppearance() = onAppearanceChange(appearance, bgMode, cardAlpha / 100f, orbScale / 100f)
 
     LazyColumn(
@@ -763,22 +766,10 @@ fun SettingsPage(
                 Text("طقسنا من Open-Meteo لأن سامسونج لا توفر API طقس عامًا لتطبيقات الطرف الثالث.",
                     style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { SystemLinks.openClockApp(ctx) },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                        Text("تطبيق الساعة", color = Color.White)
-                    }
-                    Button(onClick = { SystemLinks.openWeatherApp(ctx) },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                        Text("تطبيق الطقس", color = Color.White)
-                    }
-                    Button(onClick = { SystemLinks.openDefaultAppsSettings(ctx) },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                        Text("الافتراضي", color = Color.White)
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryBtn(palette, "تطبيق الساعة") { SystemLinks.openClockApp(ctx) }
+                    PrimaryBtn(palette, "تطبيق الطقس") { SystemLinks.openWeatherApp(ctx) }
+                    PrimaryBtn(palette, "جعله المنبه الافتراضي") { SystemLinks.openDefaultAppsSettings(ctx) }
                 }
             }
         }
@@ -1850,18 +1841,14 @@ fun LiveInfoCard(palette: Palette, onWeatherRefresh: () -> Unit) {
             }, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) {
-                PrimaryBtn(palette, "تحديث الطقس والمواقيت", Icons.Filled.Refresh) {
-                    onWeatherRefresh()
-                    PrayerTimes.refresh(ctx) { version++ }
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrimaryBtn(palette, "تحديث الطقس والمواقيت", Icons.Filled.Refresh) {
+                onWeatherRefresh()
+                PrayerTimes.refresh(ctx) { version++ }
             }
-            Box(Modifier.weight(1f)) {
-                PrimaryBtn(palette, "الموقع التقريبي", Icons.Filled.Check) {
-                    if (ctx is android.app.Activity) ctx.requestPermissions(
-                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 8004)
-                }
+            PrimaryBtn(palette, "استخدام الموقع التقريبي", Icons.Filled.Check) {
+                if (ctx is android.app.Activity) ctx.requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 8004)
             }
         }
         Spacer(Modifier.height(10.dp))

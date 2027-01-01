@@ -23,7 +23,8 @@ enum class Melody(val label: String, val category: String, val rawName: String, 
     RAIN("مطر ورعد","طبيعة","rain","Rain thunder and birds — ملكية عامة"),
     SEA("أمواج البحر","طبيعة","sea","On a pebble beach — ملكية عامة"),
     SYSTEM("نغمة النظام","خاصة","","نغمة جهازك"),
-    CUSTOM("صوتي الخاص","خاصة","","تسجيلك أو ملفك");
+    CUSTOM("صوتي الخاص","خاصة","","تسجيلك أو ملفك"),
+    DEVICE("نغمات الجهاز","خاصة","","من جهازك — يُحفظ الرابط فقط");
     companion object {
         fun fromStored(name: String): Melody = when (name) {
             "SUNRISE","LEGEND","NEON","DEEP","PARTY","CLASSIC" -> BELL
@@ -86,6 +87,8 @@ data class AlarmItem(
     var wakeCheckMin: Int = 0,            // تأكيد الصحوة بعد الإيقاف، 0=مطفأ
     var wheel: Boolean = false,           // عجلة الحظ تختار مهمة عشوائية
     var customAudioUri: String = "",      // صوت مسجل/مختار كنغمة
+    var deviceRingtoneUri: String = "",   // URI نغمة جهاز مختارة (لا يُنسخ ملفها)
+    var deviceRingtoneTitle: String = "",
     var prayerName: String = "",          // Fajr/Dhuhr/Asr/Maghrib/Isha أو فارغ
     var prayerOffsetMin: Int = 0,         // قبل سالب/بعد موجب
     var adhkarMode: String = ""           // morning/evening أو فارغ
@@ -143,6 +146,7 @@ data class AlarmItem(
         put("preAlertMin", preAlertMin); put("sunriseMin", sunriseMin); put("tts", tts)
         put("themeId", themeId); put("icon", icon); put("note", note)
         put("qrCode", qrCode); put("wakeCheckMin", wakeCheckMin); put("wheel", wheel); put("customAudioUri", customAudioUri)
+        put("deviceRingtoneUri", deviceRingtoneUri); put("deviceRingtoneTitle", deviceRingtoneTitle)
         put("prayerName", prayerName); put("prayerOffsetMin", prayerOffsetMin); put("adhkarMode", adhkarMode)
     }
     companion object {
@@ -165,6 +169,7 @@ data class AlarmItem(
             themeId = o.optString("themeId",""); icon = o.optString("icon","alarm"); note = o.optString("note","")
             qrCode = o.optString("qrCode",""); wakeCheckMin = o.optInt("wakeCheckMin", 0)
             wheel = o.optBoolean("wheel", false); customAudioUri = o.optString("customAudioUri","")
+            deviceRingtoneUri = o.optString("deviceRingtoneUri",""); deviceRingtoneTitle = o.optString("deviceRingtoneTitle","")
             prayerName = o.optString("prayerName",""); prayerOffsetMin = o.optInt("prayerOffsetMin", 0)
             adhkarMode = o.optString("adhkarMode","")
         }
@@ -254,7 +259,7 @@ object Phrases {
     fun randomWake() = wake.random()
 }
 
-/** مستويات وإنجازات تفتح ثيمات وأصواتًا فعليًا. */
+/** مستويات وإنجازات تفتح ثيمات؛ النغمات كلها مفتوحة. */
 object Unlocks {
     data class Req(val label: String, val test: (Context) -> Boolean)
     private fun streak(ctx: Context) = Store.int(ctx, "wake_streak", 0)
@@ -263,12 +268,10 @@ object Unlocks {
     val themeReq: Map<String, Req> = mapOf(
         "gold" to Req("سلسلة صحوة 3 أيام") { streak(it) >= 3 },"lava" to Req("10 صحوات بدون غفوة") { clean(it) >= 10 },"candy" to Req("20 صحوة إجمالًا") { total(it) >= 20 },"ice" to Req("سلسلة صحوة 7 أيام") { streak(it) >= 7 }
     )
-    val melodyReq: Map<Melody, Req> = mapOf(
-        Melody.ALARM to Req("5 صحوات بدون غفوة") { clean(it) >= 5 },
-        Melody.ADHAN to Req("سلسلة صحوة يومين") { streak(it) >= 2 }
-    )
+    // كل النغمات مفتوحة للجميع دون إنجازات (طلب موسى)
+    val melodyReq: Map<Melody, Req> = emptyMap()
     fun themeUnlocked(ctx: Context, id: String) = themeReq[id]?.test?.invoke(ctx) ?: true
-    fun melodyUnlocked(ctx: Context, m: Melody) = melodyReq[m]?.test?.invoke(ctx) ?: true
+    fun melodyUnlocked(ctx: Context, m: Melody) = true // النغمات كلها مفتوحة
     fun level(ctx: Context): Int = 1 + total(ctx) / 5 + streak(ctx) / 3
     fun companionStage(ctx: Context): Pair<String, String> {
         val pts = Store.int(ctx, "companion_points", 0)
