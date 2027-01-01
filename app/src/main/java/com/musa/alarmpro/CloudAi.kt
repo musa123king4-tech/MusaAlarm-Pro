@@ -111,9 +111,10 @@ object CloudAiKey {
 }
 
 object CloudAi {
-    private const val MODEL = "gemini-2.0-flash"
-    private const val ENDPOINT =
-        "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
+    // نماذج تُجرَّب بالترتيب حتى ينجح واحد (توفرها يختلف حسب الحساب/المشروع)
+    private val MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash")
+    private fun endpoint(model: String) =
+        "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
     /** آخر منبه أُنشئ/عُدّل من الأوامر، حتى يعدّله الأمر التالي بدل إنشاء جديد. */
     fun rememberLastAlarm(ctx: Context, id: Long) =
@@ -124,31 +125,53 @@ object CloudAi {
         return Store.get(ctx, id)
     }
 
-    private fun post(key: String, body: JSONObject): JSONObject {
-        val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
+    private fun postOnce(model: String, key: String, body: JSONObject): JSONObject {
+        val conn = URL(endpoint(model)).openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.connectTimeout = 20000; conn.readTimeout = 30000
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("x-goog-api-key", key)
+        conn.setRequestProperty("x-goog-api-key", key.trim())
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
         val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.readText().orEmpty()
         conn.disconnect()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        if (code !in 200..299) {
+            val msg = runCatching {
+                JSONObject(text).optJSONObject("error")?.optString("message").orEmpty()
+            }.getOrDefault("").replace(key.trim(), "•••").take(180)
+            throw IllegalStateException("HTTP $code ($model)" + if (msg.isNotBlank()) ": $msg" else "")
+        }
         return JSONObject(text)
     }
 
+    /** يجرّب النماذج بالترتيب؛ يرمي آخر خطأ حقيقي إن فشلت كلها. */
+    private fun post(key: String, body: JSONObject): JSONObject {
+        var last: Exception? = null
+        for (model in MODELS) {
+            try { return postOnce(model, key, body) }
+            catch (e: Exception) { last = e }
+        }
+        throw last ?: IllegalStateException("تعذر الاتصال")
+    }
+
     /** اختبار اتصال بسيط بالمفتاح. يُستدعى من خيط خلفي. */
-    fun testConnection(key: String): Boolean {
+    /** يرجع رسالة نجاح أو سبب الفشل الحقيقي باختصار (دون المفتاح). */
+    fun testConnection(key: String): String {
         val body = JSONObject().put(
             "contents", JSONArray().put(
                 JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "قل: تمام")))
             )
         ).put("generationConfig", JSONObject().put("maxOutputTokens", 16))
-        val r = post(key, body)
-        return r.optJSONArray("candidates")?.length()?.let { it > 0 } == true
+        return try {
+            val r = post(key, body)
+            if (r.optJSONArray("candidates")?.length()?.let { it > 0 } == true)
+                "الاتصال يعمل، الذكاء السحابي جاهز"
+            else "وصل رد بلا محتوى — جرّب مرة ثانية"
+        } catch (e: Exception) {
+            "تعذر الاتصال: " + (e.message ?: e.javaClass.simpleName).take(220)
+        }
     }
 
     private fun systemPrompt(ctx: Context): String {
@@ -309,12 +332,9 @@ fun CloudAiSettingsCard(palette: Palette) {
                     onClick = {
                         busy = true; status = "جارٍ اختبار الاتصال…"
                         Thread {
-                            val ok = runCatching { CloudAi.testConnection(CloudAiKey.load(ctx)) }
-                                .getOrDefault(false)
+                            val result = CloudAi.testConnection(CloudAiKey.load(ctx))
                             android.os.Handler(ctx.mainLooper).post {
-                                busy = false
-                                status = if (ok) "الاتصال يعمل، الذكاء السحابي جاهز"
-                                else "تعذر الاتصال — تأكد من المفتاح والشبكة"
+                                busy = false; status = result
                             }
                         }.start()
                     },
