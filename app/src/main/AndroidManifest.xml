@@ -35,10 +35,11 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
+
         <activity
-            android:name=".LegacyActivity"
+            android:name=".EditorActivity"
             android:exported="false"
-            android:label="أقسام إضافية" />
+            android:label="تعديل المنبه" />
 
         <activity
             android:name=".RingingActivity"
