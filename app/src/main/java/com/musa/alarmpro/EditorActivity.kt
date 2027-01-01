@@ -15,7 +15,6 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -47,11 +46,8 @@ class EditorActivity : AppCompatActivity() {
         build()
     }
 
-    private fun chipsRow(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit): HorizontalScrollView {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        options.forEachIndexed { i, (label, sel) -> row.addView(ui.chip(label, sel) { onPick(i) }) }
-        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
-    }
+    private fun chipsRow(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) =
+        ui.chipsWrap(options, onPick)
 
     private fun build() {
         val root = FrameLayout(this)
