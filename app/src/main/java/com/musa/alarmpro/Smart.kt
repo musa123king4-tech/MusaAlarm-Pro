@@ -239,6 +239,33 @@ object VoiceCommands {
                 matches.joinToString("، ") { "${it.label} ${it.timeText()}" })
         }
 
+        // تعديل آخر منبه: «خلها 6 بدل 5» / «أضف مهمة حساب» — لا منبه جديد
+        val modifyWords = listOf("خلها", "خليه", "غيرها", "غيره", "بدل", "عدل", "عدّل",
+            "قدمها", "قدمه", "اخرها", "أخرها", "اضف مهمة", "أضف مهمة", "ضيف مهمة", "حط مهمة")
+        if (modifyWords.any { t.contains(normalize(it)) }) {
+            val last = CloudAi.lastAlarm(ctx)
+                ?: Store.loadAlarms(ctx).maxByOrNull { it.id }
+            if (last != null) {
+                val a = last.copy()
+                clockTime(t)?.let { (h, m, per) ->
+                    a.hour = resolveHour(h, m, per); a.minute = m
+                    a.prayerName = ""; a.adhkarMode = ""
+                }
+                when {
+                    t.contains("حساب") || t.contains("رياضيات") -> a.task = TaskType.MATH
+                    t.contains("مشي") -> a.task = TaskType.STEPS
+                    t.contains("هز") -> a.task = TaskType.SHAKE
+                    t.contains("عبارة") || t.contains("كتابه") || t.contains("كتابة") -> a.task = TaskType.PHRASE
+                    t.contains("ذاكرة") -> a.task = TaskType.MEMORY
+                    t.contains("باركود") || t.contains("كيو ار") -> a.task = TaskType.QR
+                    t.contains("بدون مهمة") || t.contains("شيل المهمة") -> a.task = TaskType.NONE
+                }
+                a.enabled = true
+                return VoiceResult.Create(a,
+                    "تعديل منبه «${a.label}» إلى ${a.timeText()}، مهمة: ${a.task.label}")
+            }
+        }
+
         // قيلولة
         if (t.contains("قيلولة") || t.contains("قيلوله") || t.contains("غفوة") || t.contains("نومة")) {
             val mins = durationMin(t) ?: 20
@@ -452,22 +479,40 @@ fun VoiceCommandSheet(
     var text by remember { mutableStateOf("") }
     var listening by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(
-        if (SpeechRecognizer.isRecognitionAvailable(ctx)) "قل أمرك أو اكتبه — يعمل على جهازك بلا مفتاح"
-        else "التعرف الصوتي غير متاح على هذا الجهاز، اكتب الأمر") }
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) "التعرف الصوتي غير متاح على هذا الجهاز، اكتب الأمر"
+        else if (CloudAiKey.has(ctx)) "قل أمرك أو اكتبه — الذكاء السحابي مفعّل ويفهم المتابعة"
+        else "قل أمرك أو اكتبه — يعمل على جهازك بلا مفتاح") }
     var result by remember { mutableStateOf<VoiceResult?>(null) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+
+    fun applyResult(input: String, r: VoiceResult) {
+        result = r
+        Store.setStr(ctx, "last_voice_command", input)
+        Store.setStr(ctx, "last_voice_summary", when (r) {
+            is VoiceResult.Create -> r.summary
+            is VoiceResult.Cancel -> r.summary
+            is VoiceResult.Unknown -> r.reason
+        })
+    }
 
     fun parse(input: String) {
         if (input.isBlank()) return
         text = input
-        result = VoiceCommands.parse(ctx, input)
-        Store.setStr(ctx, "last_voice_command", input)
-        Store.setStr(ctx, "last_voice_summary", when (val r = result) {
-            is VoiceResult.Create -> r.summary
-            is VoiceResult.Cancel -> r.summary
-            is VoiceResult.Unknown -> r.reason
-            null -> ""
-        })
+        if (CloudAiKey.has(ctx)) {
+            status = "الذكاء السحابي يفهم أمرك…"
+            Thread {
+                val r = runCatching { CloudAi.parse(ctx, input) }.getOrNull()
+                android.os.Handler(ctx.mainLooper).post {
+                    if (r != null) { status = "فهمه الذكاء السحابي — أكّد قبل التنفيذ"; applyResult(input, r) }
+                    else {
+                        status = "تعذر السحابي، فهمته محليًا"
+                        applyResult(input, VoiceCommands.parse(ctx, input))
+                    }
+                }
+            }.start()
+        } else {
+            applyResult(input, VoiceCommands.parse(ctx, input))
+        }
     }
 
     fun startListening(preferOffline: Boolean = false) {
@@ -544,7 +589,8 @@ fun VoiceCommandSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("أمر صوتي", style = MaterialTheme.typography.titleLarge, color = palette.onSky)
-            Text("يعمل على جهازك بلا مفتاح API؛ تعرّف الصوت من نظام جهازك وبعض الأجهزة تعالجه سحابيًا",
+            Text(if (CloudAiKey.has(ctx)) "أمرك يُرسل لذكاء Gemini بمفتاحك لفهمه، والتأكيد بيدك دائمًا"
+                else "يعمل على جهازك بلا مفتاح API؛ فعّل الذكاء السحابي من الإعدادات لفهم أقوى",
                 style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
                 textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
@@ -634,6 +680,7 @@ fun VoiceCommandSheet(
                                 val a = r.alarm.copy(label = label.ifBlank { r.alarm.label },
                                     hour = hour, minute = minute)
                                 Store.upsert(ctx, a); Scheduler.schedule(ctx, a)
+                                CloudAi.rememberLastAlarm(ctx, a.id)
                                 Toast.makeText(ctx, "تم: ${a.label} ${a.timeText()}",
                                     Toast.LENGTH_SHORT).show()
                                 onDone(); onDismiss()

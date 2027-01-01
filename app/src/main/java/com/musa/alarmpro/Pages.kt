@@ -470,9 +470,9 @@ fun CompanionPage(palette: Palette, animationsOn: Boolean) {
 
     data class Ach(val title: String, val reward: String, val cur: Int, val target: Int)
     val achievements = listOf(
-        Ach("سلسلة صحوة يومين", "تكبيرات", streak, 2),
+        Ach("سلسلة صحوة يومين", "بذرة تستيقظ ووسام البداية", streak, 2),
         Ach("سلسلة صحوة 3 أيام", "ثيم ذهبي ملكي", streak, 3),
-        Ach("5 صحوات بدون غفوة", "جرس قوي", clean, 5),
+        Ach("5 صحوات بدون غفوة", "برعم ينمو ووسام النشاط", clean, 5),
         Ach("سلسلة صحوة 7 أيام", "ثيم جليد قطبي", streak, 7),
         Ach("10 صحوات بدون غفوة", "ثيم بركان", clean, 10),
         Ach("20 صحوة إجمالًا", "ثيم حلوى", total, 20)
@@ -510,6 +510,61 @@ fun CompanionPage(palette: Palette, animationsOn: Boolean) {
                         style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
                     )
                 }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Spa, "مراحل نمو رفيقك",
+                    "كل صحوة بدون غفوة +3 نقاط، وكل غفوة تنقص نقطة")
+                Spacer(Modifier.height(12.dp))
+                val stages = listOf(
+                    0 to "بذرة نائمة", 3 to "بذرة استيقظت", 10 to "برعم ينمو",
+                    20 to "نبتة قوية", 35 to "نخلة شامخة", 60 to "شجرة أسطورية"
+                )
+                stages.forEachIndexed { i, (need, name) ->
+                    val reached = pts >= need
+                    val isCurrent = reached && (i == stages.lastIndex || pts < stages[i + 1].first)
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                            .alpha(if (reached) 1f else 0.65f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape)
+                                .background(if (isCurrent) palette.primary
+                                    else if (reached) palette.accent.copy(alpha = 0.25f)
+                                    else palette.onSky.copy(alpha = 0.10f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (reached) Icons.Filled.Check else Icons.Filled.Lock, null,
+                                tint = if (isCurrent) Color.White
+                                    else if (reached) palette.accent else palette.onSkyMuted,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(name + if (isCurrent) " — أنت هنا" else "",
+                                style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+                            Text(
+                                when {
+                                    isCurrent && i < stages.lastIndex ->
+                                        "القادم: ${stages[i + 1].second} عند ${stages[i + 1].first} نقطة"
+                                    reached -> "انفتحت"
+                                    else -> "تنفتح عند $need نقطة نمو"
+                                },
+                                style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
+                            )
+                        }
+                        Text("$need", style = MaterialTheme.typography.labelLarge,
+                            color = palette.accent)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("النغمات كلها مفتوحة دائمًا — الإنجازات تفتح ثيمات وأوسمة ومراحل رفيقك فقط",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
             }
         }
 
@@ -756,6 +811,7 @@ fun SettingsPage(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { PageTitle(palette, Icons.Filled.Palette, "الإعدادات", "المظهر والموثوقية والنسخ") }
+        item { CloudAiSettingsCard(palette) }
         item {
             SoftCard(palette) {
                 CardHead(palette, Icons.Filled.Notifications, "الارتباط بالساعة والطقس والمساعد", "نوايا نظام قياسية، بلا ادعاء تكامل غير موجود")

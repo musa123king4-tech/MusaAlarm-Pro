@@ -222,7 +222,7 @@ object Store {
     fun str(ctx: Context, k: String, def: String = "") = prefs(ctx).getString(k, def) ?: def
     fun setStr(ctx: Context, k: String, v: String) = prefs(ctx).edit().putString(k, v).apply()
 
-    fun recordWake(ctx: Context, snoozes: Int) {
+    fun recordWake(ctx: Context, snoozes: Int, taskDone: Boolean = false) {
         val p = prefs(ctx)
         val today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR) +
             Calendar.getInstance().get(Calendar.YEAR) * 1000
@@ -234,7 +234,8 @@ object Store {
             .putInt("companion_points", (p.getInt("companion_points", 0) + growthDelta).coerceAtLeast(0))
             .putInt("no_snooze_wakes", p.getInt("no_snooze_wakes", 0) + if (snoozes == 0) 1 else 0)
             .putInt("wake_total", p.getInt("wake_total", 0) + 1)
-            .putInt("snooze_total", p.getInt("snooze_total", 0) + snoozes).apply()
+            .putInt("snooze_total", p.getInt("snooze_total", 0) + snoozes)
+            .putInt("task_done_total", p.getInt("task_done_total", 0) + if (taskDone) 1 else 0).apply()
     }
     fun exportJson(ctx: Context): String {
         val arr = JSONArray(); loadAlarms(ctx).forEach { arr.put(it.toJson()) }
@@ -270,6 +271,19 @@ object Unlocks {
     )
     // كل النغمات مفتوحة للجميع دون إنجازات (طلب موسى)
     val melodyReq: Map<Melody, Req> = emptyMap()
+    /** أيقونات تنفتح بإنجازات؛ غير المذكورة مفتوحة من البداية. النغمات لا تُقفل أبدًا. */
+    val iconReq: Map<String, Req> = mapOf(
+        "rocket" to Req("3 صحوات بدون غفوة") { clean(it) >= 3 },
+        "crown" to Req("سلسلة صحوة 3 أيام") { streak(it) >= 3 },
+        "bolt" to Req("إنجاز مهمة إيقاف 3 مرات") { Store.int(it, "task_done_total", 0) >= 3 },
+        "star" to Req("5 صحوات بدون غفوة") { clean(it) >= 5 },
+        "moon" to Req("10 صحوات إجمالًا") { total(it) >= 10 },
+        "trophy" to Req("سلسلة صحوة 7 أيام") { streak(it) >= 7 },
+        "diamond" to Req("10 صحوات بدون غفوة") { clean(it) >= 10 },
+        "tree" to Req("رفيقك يصل نبتة قوية (20 نقطة)") { Store.int(it, "companion_points", 0) >= 20 },
+        "legend" to Req("20 صحوة إجمالًا") { total(it) >= 20 }
+    )
+    fun iconUnlocked(ctx: Context, key: String) = iconReq[key]?.test?.invoke(ctx) ?: true
     fun themeUnlocked(ctx: Context, id: String) = themeReq[id]?.test?.invoke(ctx) ?: true
     fun melodyUnlocked(ctx: Context, m: Melody) = true // النغمات كلها مفتوحة
     fun level(ctx: Context): Int = 1 + total(ctx) / 5 + streak(ctx) / 3

@@ -805,7 +805,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
             shakeTrigger++; Effects.buzz(this, 120)
             return
         }
-        Store.recordWake(this, alarm.snoozeUsed)
+        Store.recordWake(this, alarm.snoozeUsed, alarm.task != TaskType.NONE || alarm.wheel)
         val snoozes = alarm.snoozeUsed
         alarm.snoozeUsed = 0; Store.upsert(this, alarm)
         RingingService.stop(this)

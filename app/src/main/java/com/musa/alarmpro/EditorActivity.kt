@@ -70,6 +70,22 @@ import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Nightlight
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -235,6 +251,7 @@ class EditorActivity : ComponentActivity() {
                             Text("الأيقونة", style = MaterialTheme.typography.titleMedium,
                                 color = palette.onSky)
                             Spacer(Modifier.height(8.dp))
+                            // أيقونات مفتوحة من البداية + أيقونات تنفتح بإنجازات (شرطها تحتها)
                             val iconOptions = listOf(
                                 Triple("alarm", "منبه", Icons.Filled.Alarm),
                                 Triple("sunrise", "شروق", Icons.Filled.WbSunny),
@@ -245,24 +262,53 @@ class EditorActivity : ComponentActivity() {
                                 Triple("travel", "سفر", Icons.Filled.Flight),
                                 Triple("game", "لعب", Icons.Filled.SportsEsports),
                                 Triple("heart", "قلب", Icons.Filled.Favorite),
-                                Triple("fire", "نار", Icons.Filled.LocalFireDepartment))
+                                Triple("fire", "نار", Icons.Filled.LocalFireDepartment),
+                                Triple("coffee", "قهوة", Icons.Filled.Coffee),
+                                Triple("work", "دوام", Icons.Filled.Work),
+                                Triple("gym", "تمرين", Icons.Filled.FitnessCenter),
+                                Triple("book", "مذاكرة", Icons.Filled.MenuBook),
+                                Triple("car", "مشوار", Icons.Filled.DirectionsCar),
+                                Triple("pet", "حيواني", Icons.Filled.Pets),
+                                Triple("party", "مناسبة", Icons.Filled.Celebration),
+                                Triple("rocket", "صاروخ", Icons.Filled.RocketLaunch),
+                                Triple("crown", "تاج", Icons.Filled.WorkspacePremium),
+                                Triple("bolt", "برق", Icons.Filled.Bolt),
+                                Triple("star", "نجمة", Icons.Filled.Star),
+                                Triple("moon", "قمر", Icons.Filled.Nightlight),
+                                Triple("trophy", "كأس", Icons.Filled.EmojiEvents),
+                                Triple("diamond", "ألماسة", Icons.Filled.Diamond),
+                                Triple("tree", "رفيقي", Icons.Filled.Spa),
+                                Triple("legend", "أسطورة", Icons.Filled.AutoAwesome))
+                            val ctxIcons = androidx.compose.ui.platform.LocalContext.current
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 iconOptions.forEach { (key, label, icon) ->
+                                    val unlocked = Unlocks.iconUnlocked(ctxIcons, key)
                                     Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.width(56.dp)) {
+                                        modifier = Modifier.width(64.dp)) {
                                         Box(Modifier.size(48.dp).clip(CircleShape)
                                             .background(if (a.icon == key) palette.primary else palette.card)
                                             .border(1.dp, palette.cardBorder, CircleShape)
-                                            .bounceClick { a.icon = key; bump() },
+                                            .bounceClick {
+                                                if (unlocked) { a.icon = key; bump() }
+                                                else android.widget.Toast.makeText(ctxIcons,
+                                                    "تنفتح عند: ${Unlocks.iconReq[key]?.label}",
+                                                    android.widget.Toast.LENGTH_LONG).show()
+                                            },
                                             contentAlignment = Alignment.Center) {
-                                            Icon(icon, label,
-                                                tint = if (a.icon == key) Color.White else palette.onSky,
+                                            Icon(if (unlocked) icon else Icons.Filled.Lock, label,
+                                                tint = if (a.icon == key) Color.White
+                                                    else if (unlocked) palette.onSky else palette.onSkyMuted,
                                                 modifier = Modifier.size(22.dp))
                                         }
                                         Spacer(Modifier.height(3.dp))
                                         Text(label, style = MaterialTheme.typography.labelMedium,
                                             color = palette.onSkyMuted, maxLines = 1)
+                                        if (!unlocked) Text(
+                                            Unlocks.iconReq[key]?.label ?: "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.accent, maxLines = 2,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                     }
                                 }
                             }
