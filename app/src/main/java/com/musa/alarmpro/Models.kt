@@ -182,7 +182,7 @@ object Store {
     fun setCustomAccent(ctx: Context, c: Int) = prefs(ctx).edit().putInt("custom_accent", c).apply()
     fun bgStyle(ctx: Context) = runCatching { BgStyle.valueOf(prefs(ctx).getString("bg", "STARS")!!) }.getOrDefault(BgStyle.STARS)
     fun setBg(ctx: Context, s: BgStyle) = prefs(ctx).edit().putString("bg", s.name).apply()
-    fun clockStyle(ctx: Context) = runCatching { ClockStyle.valueOf(prefs(ctx).getString("clock", "BOTH")!!) }.getOrDefault(ClockStyle.BOTH)
+    fun clockStyle(ctx: Context) = runCatching { ClockStyle.valueOf(prefs(ctx).getString("clock", "DIGITAL")!!) }.getOrDefault(ClockStyle.DIGITAL)
     fun setClock(ctx: Context, s: ClockStyle) = prefs(ctx).edit().putString("clock", s.name).apply()
     fun bool(ctx: Context, k: String, def: Boolean) = prefs(ctx).getBoolean(k, def)
     fun setBool(ctx: Context, k: String, v: Boolean) = prefs(ctx).edit().putBoolean(k, v).apply()
