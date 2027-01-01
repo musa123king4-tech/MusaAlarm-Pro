@@ -169,7 +169,7 @@ object VoiceCommands {
         }
         if (hour == null && (t.contains("منبه") || t.contains("صحني"))) {
             // «منبه كل جمعة 7»: رقم أخير وحيد
-            Regex("(\d{1,2})\\s*$").find(t)?.let { hour = it.groupValues[1].toInt() }
+            Regex("(\\d{1,2})\\s*$").find(t)?.let { hour = it.groupValues[1].toInt() }
         }
         if (hour == null) {
             // «الساعة ستة»
