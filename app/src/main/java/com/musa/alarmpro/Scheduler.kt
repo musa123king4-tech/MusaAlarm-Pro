@@ -91,6 +91,7 @@ object Scheduler {
             Stability.record(ctx, "إعادة جدولة الكل", e)
         }
         scheduleBedtime(ctx)
+        runCatching { PrayerReminders.scheduleAll(ctx) }
     }
 
     fun scheduleBedtime(ctx: Context) {
@@ -172,7 +173,10 @@ class AlarmReceiver : BroadcastReceiver() {
                     val isSnooze = intent.getBooleanExtra(Scheduler.EXTRA_SNOOZE, false)
                     // منبه مرة واحدة: عطّله بعد الرنين، والمتكرر أعد جدولته
                     if (!isSnooze) {
-                        if (alarm.prayerName.isNotEmpty()) {
+                        if (alarm.prayerName.isNotEmpty() && alarm.oneShotDay > 0L) {
+                            alarm.enabled = false; alarm.snoozeUsed = 0
+                            Store.upsert(ctx, alarm)
+                        } else if (alarm.prayerName.isNotEmpty()) {
                             alarm.snoozeUsed = 0; Store.upsert(ctx, alarm)
                             PrayerTimes.refresh(ctx) { Scheduler.schedule(ctx, alarm) }
                             Scheduler.schedule(ctx, alarm)

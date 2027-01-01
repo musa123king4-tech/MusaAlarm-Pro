@@ -148,6 +148,24 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
+    private val pickBgLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {}
+                alarm.bgCustomUri = uri.toString()
+                alarm.bgChoice = "custom"
+                Toast.makeText(this, "انحطت صورتك خلفية لشاشة الرنين", Toast.LENGTH_LONG).show()
+                bump()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -174,7 +192,10 @@ class EditorActivity : ComponentActivity() {
             LiveData.cachedWeather(ctx)?.kind ?: WeatherKind.UNKNOWN,
             Store.cardAlpha(ctx) / 100f,
             runCatching { AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
-            Store.int(ctx, "orb_scale", 100) / 100f)
+            Store.int(ctx, "orb_scale", 100) / 100f,
+            Store.bgStyle(ctx),
+            if (Store.str(ctx, "bg_source", "sky") == "custom") Store.str(ctx, "app_bg_uri") else "",
+            Store.int(ctx, "density", 60))
         val animationsOn = remember { Store.bool(ctx, "animations", true) }
         @Suppress("UNUSED_EXPRESSION") versionState.intValue // إعادة رسم بعد كل تعديل
         val a = alarm
@@ -736,6 +757,30 @@ class EditorActivity : ComponentActivity() {
                             RingingThemeRow(palette, a.themeId) { id ->
                                 a.themeId = id; bump()
                             }
+                            Spacer(Modifier.height(14.dp))
+                            Text("خلفية شاشة الرنين",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Spacer(Modifier.height(8.dp))
+                            val bgOptions = listOf(
+                                "app" to "مثل التطبيق", "weather" to "حسب الطقس",
+                                "theme" to "حسب الثيم", "custom" to "صورة من جوالي")
+                            WrapChips(palette, bgOptions.map { it.second },
+                                selected = { bgOptions[it].first == a.bgChoice }) { i ->
+                                val choice = bgOptions[i].first
+                                if (choice == "custom") {
+                                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                        type = "image/*"
+                                        addCategory(Intent.CATEGORY_OPENABLE)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                                    }
+                                    pickBgLauncher.launch(intent)
+                                } else { a.bgChoice = choice; bump() }
+                            }
+                            Text("حسب الطقس: مطر وغيوم وسماء وقت الرنين. صورة من جوالك تظهر خلف المهمة.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onSkyMuted)
                         }
                     }
 

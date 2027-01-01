@@ -224,10 +224,14 @@ private fun AlarmsRoot() {
     LaunchedEffect(Unit) {
         PrayerTimes.appContext = ctx.applicationContext
         LiveData.refreshWeather(ctx) { weather = it }
-        PrayerTimes.refresh(ctx)
+        PrayerTimes.refresh(ctx) { PrayerReminders.scheduleAll(ctx) }
     }
+    var bgStyle by remember { mutableStateOf(Store.bgStyle(ctx)) }
+    var customBg by remember { mutableStateOf(
+        if (Store.str(ctx, "bg_source", "sky") == "custom") Store.str(ctx, "app_bg_uri") else "") }
+    var density by remember { mutableIntStateOf(Store.int(ctx, "density", 60)) }
     val palette = rememberPalette(theme, phase, bgMode, weather?.kind ?: WeatherKind.UNKNOWN,
-        transparency, appearance, orbScale)
+        transparency, appearance, orbScale, bgStyle, customBg, density)
     var animationsOn by remember { mutableStateOf(Store.bool(ctx, "animations", true)) }
 
     var alarms by remember { mutableStateOf(Store.loadAlarms(ctx)) }
@@ -236,7 +240,14 @@ private fun AlarmsRoot() {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) reload()
+            if (e == Lifecycle.Event.ON_RESUME) {
+                reload()
+                bgStyle = Store.bgStyle(ctx)
+                customBg = if (Store.str(ctx, "bg_source", "sky") == "custom")
+                    Store.str(ctx, "app_bg_uri") else ""
+                density = Store.int(ctx, "density", 60)
+                LiveData.refreshWeather(ctx) { weather = it }
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -321,7 +332,13 @@ private fun AlarmsRoot() {
                                 onAppearanceChange = { a, b, t, o ->
                                     appearance = a; bgMode = b; transparency = t; orbScale = o
                                 },
-                                onWeatherRefresh = { LiveData.refreshWeather(ctx) { weather = it } }
+                                onWeatherRefresh = { LiveData.refreshWeather(ctx) { weather = it } },
+                                onBgChanged = {
+                                    bgStyle = Store.bgStyle(ctx)
+                                    customBg = if (Store.str(ctx, "bg_source", "sky") == "custom")
+                                        Store.str(ctx, "app_bg_uri") else ""
+                                    density = Store.int(ctx, "density", 60)
+                                }
                             )
                         }
                     }
@@ -464,7 +481,11 @@ private fun AlarmsRoot() {
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     .padding(end = 24.dp, bottom = 164.dp)
-            ) { Icon(Icons.Filled.Mic, "أمر صوتي", Modifier.size(28.dp)) }
+            ) {
+                // الرفيق بشكل الذكاء الاصطناعي بدل أيقونة المايكروفون
+                CompanionAvatar(palette, remember { Store.int(ctx, "companion_points", 0) },
+                    animationsOn, Modifier.size(40.dp))
+            }
             if (showVoice) VoiceCommandSheet(palette,
                 onDismiss = { showVoice = false }, onDone = { reload() })
 
@@ -516,12 +537,14 @@ private fun CompanionStrip(palette: Palette) {
         modifier = Modifier.fillMaxWidth().border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Pets, null, tint = palette.accent, modifier = Modifier.size(32.dp))
+            CompanionAvatar(palette, pts, true, Modifier.size(76.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("رفيقك: $stage • مستوى ${remember { Unlocks.level(ctx) }}",
                     style = MaterialTheme.typography.titleMedium, color = palette.onSky)
-                Text(remember { "سلسلة ${Store.int(ctx, "wake_streak", 0)} يوم • صحوات ${Store.int(ctx, "wake_total", 0)}" },
+                Text(remember { "«${companionSpeech(ctx)}»" },
+                    style = MaterialTheme.typography.bodyMedium, color = palette.accent)
+                Text(remember { "سلسلة ${Store.int(ctx, "wake_streak", 0)} يوم • صحوات ${Store.int(ctx, "wake_total", 0)} • باقي ${maxOf(0, nextAt - pts)} نقطة للمرحلة الجاية" },
                     style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(

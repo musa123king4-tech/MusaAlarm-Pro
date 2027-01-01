@@ -191,12 +191,26 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
     // ================= الواجهة =================
     @Composable
     private fun RingingRoot() {
+        // خلفية الرنين حسب اختيار المنبه: التطبيق/الطقس/الثيم/صورة من الجوال
+        val ringBgMode = when (alarm.bgChoice) {
+            "weather" -> BgMode.WEATHER_TIME
+            "theme" -> BgMode.THEME
+            else -> runCatching { BgMode.valueOf(Store.str(this, "bg_mode", "WEATHER_TIME")) }
+                .getOrDefault(BgMode.WEATHER_TIME)
+        }
+        val ringCustomBg = when (alarm.bgChoice) {
+            "custom" -> alarm.bgCustomUri
+            "app" -> if (Store.str(this, "bg_source", "sky") == "custom")
+                Store.str(this, "app_bg_uri") else ""
+            else -> ""
+        }
         val palette = rememberPalette(theme, DayPhase.now(),
-            runCatching { BgMode.valueOf(Store.str(this, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME),
+            ringBgMode,
             LiveData.cachedWeather(this)?.kind ?: WeatherKind.UNKNOWN,
             Store.cardAlpha(this) / 100f,
             runCatching { AppearanceMode.valueOf(Store.str(this, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
-            Store.int(this, "orb_scale", 100) / 100f)
+            Store.int(this, "orb_scale", 100) / 100f,
+            Store.bgStyle(this), ringCustomBg, Store.int(this, "density", 60))
         val animationsOn = remember { Store.bool(this, "animations", true) }
         AlarmComposeTheme(palette) {
             // خلفية صلبة معتمة دائمًا تحت كل شيء — الرنين لا يعتمد على الشفافية أبدًا

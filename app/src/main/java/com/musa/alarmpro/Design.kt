@@ -14,7 +14,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -84,7 +101,10 @@ data class Palette(
     val transparency: Float,
     val appearance: AppearanceMode,
     val weather: WeatherKind,
-    val orbScale: Float = 1.0f
+    val orbScale: Float = 1.0f,
+    val bgStyle: BgStyle = BgStyle.STARS,
+    val customBgUri: String = "",
+    val particleDensity: Int = 60
 )
 
 @Composable
@@ -93,8 +113,9 @@ fun rememberPalette(
     bgMode: BgMode = BgMode.WEATHER_TIME,
     weather: WeatherKind = WeatherKind.UNKNOWN,
     transparency: Float = 0.80f,
-    appearance: AppearanceMode = AppearanceMode.SKY, orbScale: Float = 1.0f
-): Palette = remember(theme.id, theme.accent, theme.accent2, phase, bgMode, weather, transparency, appearance, orbScale) {
+    appearance: AppearanceMode = AppearanceMode.SKY, orbScale: Float = 1.0f,
+    bgStyle: BgStyle = BgStyle.STARS, customBgUri: String = "", particleDensity: Int = 60
+): Palette = remember(theme.id, theme.accent, theme.accent2, phase, bgMode, weather, transparency, appearance, orbScale, bgStyle, customBgUri, particleDensity) {
     val useSky = bgMode == BgMode.WEATHER_TIME || appearance == AppearanceMode.SKY
     var top = if (useSky) phase.top else Color(theme.bg1)
     var bottom = if (useSky) phase.bottom else Color(theme.bg2)
@@ -121,7 +142,8 @@ fun rememberPalette(
         cardBorder = if (appearance == AppearanceMode.NEON) Color(theme.accent).copy(alpha = 0.85f) else onSky.copy(alpha = if (dark) 0.38f else 0.22f),
         sheet = if (dark) Color(0xFF151D38) else Color(0xFFFFFFFF),
         top = top, bottom = bottom, orb = phase.orb, dark = dark,
-        transparency = alpha, appearance = appearance, weather = weather, orbScale = orbScale.coerceIn(0.35f, 2.2f)
+        transparency = alpha, appearance = appearance, weather = weather, orbScale = orbScale.coerceIn(0.35f, 2.2f),
+        bgStyle = bgStyle, customBgUri = customBgUri, particleDensity = particleDensity
     )
 }
 
@@ -154,55 +176,200 @@ fun AlarmComposeTheme(palette: Palette, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = type, content = content)
 }
 
+
 /**
- * سماء هادئة: تدرّج حسب الوقت + شمس أو قمر مرسوم يتحرك ببطء شديد.
- * بلا نقاط أو جسيمات عشوائية فوق المحتوى.
+ * سماء حية بطبقات رخيصة الأداء:
+ * - طبقة ثابتة (تلال/غيوم/جسيمات نمط الخلفية/تعتيم) تُرسم مرة ولا تُعاد مع الحركة.
+ * - الشمس/القمر في طبقة صغيرة تتحرك بـoffset (مرحلة تخطيط) فلا يُعاد رسم الشاشة
+ *   كاملة كل إطار — هذا كان سبب drop frames المتبقي أثناء التمرير السريع.
+ * - المطر وحده يتحرك بخطوات 90ms، والطقس يخفض الشمس/القمر ويخفي الشمس عند الغيم الكثيف.
+ * - صورة من جوال المستخدم إن اختارها خلفيةً، فوقها تعتيم خفيف للقراءة.
  */
 @Composable
 fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = Modifier) {
-    // الشمس تتحرك بسلاسة مستمرة لا قفزًا كل 5 ثوانٍ: قيمة الأنيميشن تُقرأ داخل
-    // مرحلة الرسم فقط، فلا إعادة تركيب للمحتوى ولا تقطيع للتمرير؛ يُعاد رسم
-    // طبقة الخلفية وحدها وهي رسم خفيف.
+    val ctx = LocalContext.current
+    val skyBrush = remember(palette.top, palette.bottom) {
+        Brush.verticalGradient(listOf(palette.top, palette.bottom)) }
+    val customBitmap = remember(palette.customBgUri) {
+        if (palette.customBgUri.isEmpty()) null else runCatching {
+            val uri = Uri.parse(palette.customBgUri)
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            var sample = 1
+            while (opts.outWidth / sample > 1080 || opts.outHeight / sample > 1920) sample *= 2
+            val o2 = BitmapFactory.Options().apply { inSampleSize = sample }
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o2) }
+                ?.asImageBitmap()
+        }.getOrNull()
+    }
     val drift = if (animationsOn) {
-        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "sun")
+        val transition = rememberInfiniteTransition(label = "sun")
         transition.animateFloat(
             initialValue = 0f, targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = androidx.compose.animation.core.tween(
-                    durationMillis = 90000,
-                    easing = androidx.compose.animation.core.LinearEasing),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 90000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse),
             label = "sunDrift"
         )
     } else null
-    val skyBrush = remember(palette.top, palette.bottom) {
-        Brush.verticalGradient(listOf(palette.top, palette.bottom)) }
-    Box(modifier.fillMaxSize().background(skyBrush)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val t = drift?.value ?: 0.35f
-            val w = size.width; val h = size.height
-            // مسار قوسي هادئ للشمس/القمر أعلى الشاشة
-            // الشمس/القمر خلف المحتوى دائمًا وفي جهة بعيدة عن ترويسة RTL حتى لا تزاحم التاريخ
-            val cx = w * (0.14f + 0.22f * t)
-            val cy = h * 0.16f - kotlin.math.sin(PI * t).toFloat() * h * 0.05f
-            val r = w * 0.040f * palette.orbScale
-            // هالة ناعمة
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(palette.orb.copy(alpha = 0.26f), Color.Transparent),
-                    center = Offset(cx, cy), radius = r * 2.6f
-                ),
-                radius = r * 2.6f, center = Offset(cx, cy)
-            )
-            if (palette.phase.isSun) {
-                drawCircle(palette.orb, r, Offset(cx, cy))
-                drawCircle(Color.White.copy(alpha = 0.35f), r * 0.72f, Offset(cx - r * 0.18f, cy - r * 0.18f))
-            } else {
-                // هلال: دائرة بلون القمر تقصّها دائرة بلون السماء
-                drawCircle(palette.orb, r, Offset(cx, cy))
-                drawCircle(palette.top.copy(alpha = 0.96f), r * 0.86f, Offset(cx + r * 0.42f, cy - r * 0.22f))
+    // جسيمات نمط الخلفية: نقاط ثابتة محسوبة مرة، لا عشوائية أثناء الرسم
+    val points = remember(palette.bgStyle, palette.particleDensity) {
+        val n = palette.particleDensity.coerceIn(10, 110)
+        List(n) { i ->
+            val x = ((i * 37 + 13) % 100) / 100f
+            val y = ((i * 53 + 7) % 82) / 100f
+            Triple(x, y, 0.5f + ((i * 29) % 10) / 10f)
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxSize().background(skyBrush)) {
+        if (customBitmap != null) {
+            Image(customBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(
+                    palette.top.copy(alpha = 0.35f), palette.bottom.copy(alpha = 0.55f)))))
+        }
+        // ===== الشمس/القمر: طبقة صغيرة متحركة بالتخطيط فقط =====
+        val density = LocalDensity.current
+        val orbBoxDp = (170f * palette.orbScale).dp
+        val orbAlpha = when (palette.weather) {
+            WeatherKind.CLOUDY -> if (palette.phase.isSun) 0.30f else 0.75f
+            WeatherKind.RAIN -> if (palette.phase.isSun) 0.45f else 0.85f
+            WeatherKind.DUST -> 0.55f
+            else -> 1f
+        }
+        val weatherDrop = when (palette.weather) {
+            WeatherKind.RAIN -> 0.040f
+            WeatherKind.CLOUDY -> 0.028f
+            WeatherKind.DUST -> 0.015f
+            else -> 0f
+        }
+        Box(
+            Modifier.size(orbBoxDp).offset {
+                val t = drift?.value ?: 0.35f
+                val wPx = with(density) { maxWidth.toPx() }
+                val hPx = with(density) { maxHeight.toPx() }
+                val boxPx = with(density) { orbBoxDp.toPx() }
+                val cx = wPx * (0.14f + 0.22f * t)
+                val cy = hPx * (0.16f + weatherDrop) - sin(PI * t).toFloat() * hPx * 0.05f
+                IntOffset((cx - boxPx / 2).toInt(), (cy - boxPx / 2).toInt())
             }
-            // تلال ناعمة أسفل الشاشة تمنح عمقًا دون إزعاج
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2; val cy = size.height / 2
+                val r = size.minDimension * 0.115f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(palette.orb.copy(alpha = 0.26f * orbAlpha), Color.Transparent),
+                        center = Offset(cx, cy), radius = r * 2.6f),
+                    radius = r * 2.6f, center = Offset(cx, cy))
+                if (palette.phase.isSun) {
+                    drawCircle(palette.orb.copy(alpha = orbAlpha), r, Offset(cx, cy))
+                    drawCircle(Color.White.copy(alpha = 0.35f * orbAlpha), r * 0.72f,
+                        Offset(cx - r * 0.18f, cy - r * 0.18f))
+                } else {
+                    // هلال حقيقي بمسار EvenOdd: لا دائرة سوداء فوق القمر أبدًا
+                    val crescent = androidx.compose.ui.graphics.Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addOval(androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r))
+                        addOval(androidx.compose.ui.geometry.Rect(
+                            cx - r * 0.18f, cy - r * 1.12f, cx + r * 1.62f, cy + r * 0.72f))
+                    }
+                    drawPath(crescent, palette.orb.copy(alpha = orbAlpha))
+                    // فوهات خفيفة على الجزء المضيء
+                    val crater = Color(0xFFD8D2B8).copy(alpha = 0.55f * orbAlpha)
+                    drawCircle(crater, r * 0.13f, Offset(cx - r * 0.62f, cy - r * 0.25f))
+                    drawCircle(crater, r * 0.09f, Offset(cx - r * 0.45f, cy + r * 0.30f))
+                    drawCircle(crater, r * 0.07f, Offset(cx - r * 0.78f, cy + r * 0.12f))
+                }
+            }
+        }
+        // ===== طبقة ثابتة: غيوم الطقس + جسيمات النمط + تلال + تعتيم =====
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            // جسيمات «الخلفية والساعة» — صارت مرسومة فعليًا وتتغير فورًا مع الاختيار
+            val c = palette.accent
+            when (palette.bgStyle) {
+                BgStyle.STARS, BgStyle.GALAXY -> points.forEach { (x, y, s) ->
+                    drawCircle(Color.White.copy(alpha = 0.25f + s * 0.4f),
+                        1.2f + s * 2.2f, Offset(w * x, h * y))
+                    if (palette.bgStyle == BgStyle.GALAXY && s > 1.2f)
+                        drawCircle(c.copy(alpha = 0.35f), 5f + s * 4f, Offset(w * x, h * y))
+                }
+                BgStyle.SNOW -> points.forEach { (x, y, s) ->
+                    drawCircle(Color.White.copy(alpha = 0.55f), 2f + s * 3f, Offset(w * x, h * y)) }
+                BgStyle.BUBBLES -> points.take(28).forEach { (x, y, s) ->
+                    drawCircle(c.copy(alpha = 0.35f), 6f + s * 12f, Offset(w * x, h * y),
+                        style = Stroke(2f)) }
+                BgStyle.HEARTS -> points.take(20).forEach { (x, y, s) ->
+                    val cx = w * x; val cy = h * y; val r = 6f + s * 7f
+                    val p = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(cx, cy + r * 1.1f)
+                        cubicTo(cx - r * 1.6f, cy - r * 0.2f, cx - r * 0.7f, cy - r * 1.3f, cx, cy - r * 0.35f)
+                        cubicTo(cx + r * 0.7f, cy - r * 1.3f, cx + r * 1.6f, cy - r * 0.2f, cx, cy + r * 1.1f)
+                        close()
+                    }
+                    drawPath(p, c.copy(alpha = 0.30f))
+                }
+                BgStyle.CONFETTI -> points.take(40).forEach { (x, y, s) ->
+                    drawRoundRect(c.copy(alpha = 0.35f),
+                        topLeft = Offset(w * x, h * y),
+                        size = androidx.compose.ui.geometry.Size(10f * s, 5f * s),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(2f, 2f)) }
+                BgStyle.WAVES, BgStyle.AURORA -> for (row in 0..3) {
+                    val p = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(0f, h * (0.30f + row * 0.16f))
+                        quadraticBezierTo(w * 0.25f, h * (0.18f + row * 0.16f),
+                            w * 0.5f, h * (0.30f + row * 0.16f))
+                        quadraticBezierTo(w * 0.75f, h * (0.42f + row * 0.16f),
+                            w, h * (0.30f + row * 0.16f))
+                    }
+                    drawPath(p, c.copy(alpha = 0.28f - row * 0.05f),
+                        style = Stroke(if (palette.bgStyle == BgStyle.AURORA) 14f else 4f,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+                BgStyle.ORBITS -> {
+                    val cx = w * 0.78f; val cy = h * 0.24f
+                    listOf(0.10f, 0.18f, 0.27f).forEachIndexed { i, f ->
+                        drawCircle(c.copy(alpha = 0.35f - i * 0.08f), w * f, Offset(cx, cy),
+                            style = Stroke(2f))
+                        drawCircle(palette.primary.copy(alpha = 0.8f), 5f,
+                            Offset(cx + w * f, cy))
+                    }
+                }
+                BgStyle.CLOUDS -> points.take(10).forEach { (x, y, s) ->
+                    val cloud = Color.White.copy(alpha = 0.16f)
+                    drawCircle(cloud, w * 0.07f * s, Offset(w * x, h * (y * 0.5f)))
+                    drawCircle(cloud, w * 0.05f * s, Offset(w * x + w * 0.06f, h * (y * 0.5f) + 8f))
+                }
+                BgStyle.GRID -> {
+                    val gc = c.copy(alpha = 0.16f)
+                    var gx = 0f
+                    while (gx < w) { drawLine(gc, Offset(gx, h * 0.55f), Offset(gx, h), 1.5f); gx += w / 9 }
+                    var gy = h * 0.55f
+                    while (gy < h) { drawLine(gc, Offset(0f, gy), Offset(w, gy), 1.5f); gy += h / 14 }
+                }
+                BgStyle.RAIN, BgStyle.NONE -> {}
+            }
+            // غيوم الطقس فوق الشمس/القمر
+            when (palette.weather) {
+                WeatherKind.CLOUDY, WeatherKind.RAIN -> {
+                    val cloud = if (palette.dark) Color(0xFF9FB2C8) else Color.White
+                    val a = if (palette.weather == WeatherKind.RAIN) 0.42f else 0.55f
+                    listOf(0.16f to 0.10f, 0.42f to 0.07f, 0.70f to 0.12f, 0.92f to 0.08f)
+                        .forEach { (x, y) ->
+                            drawCircle(cloud.copy(alpha = a), w * 0.085f, Offset(w * x, h * y))
+                            drawCircle(cloud.copy(alpha = a), w * 0.062f,
+                                Offset(w * (x + 0.075f), h * (y + 0.014f)))
+                            drawCircle(cloud.copy(alpha = a * 0.8f), w * 0.055f,
+                                Offset(w * (x - 0.07f), h * (y + 0.016f)))
+                        }
+                }
+                WeatherKind.DUST -> points.forEach { (x, y, s) ->
+                    drawCircle(Color(0xFFFFD9A0).copy(alpha = 0.20f), 2f + s * 3f,
+                        Offset(w * x, h * y)) }
+                else -> {}
+            }
+            // تلال ناعمة أسفل الشاشة
             val hill = palette.top.copy(alpha = 0.20f)
             val path = androidx.compose.ui.graphics.Path().apply {
                 moveTo(0f, h)
@@ -211,32 +378,27 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
                 lineTo(w, h); close()
             }
             drawPath(path, hill)
-            // طقس مرسوم خلف المحتوى فقط
-            when (palette.weather) {
-                WeatherKind.CLOUDY, WeatherKind.RAIN -> {
-                    val cloud = Color.White.copy(alpha = if (palette.weather == WeatherKind.RAIN) 0.20f else 0.28f)
-                    listOf(0.22f to 0.13f, 0.68f to 0.09f, 0.86f to 0.18f).forEach { (x, y) ->
-                        drawCircle(cloud, w * 0.075f, Offset(w * x, h * y))
-                        drawCircle(cloud, w * 0.055f, Offset(w * (x + 0.07f), h * (y + 0.012f)))
-                    }
-                    if (palette.weather == WeatherKind.RAIN) repeat(34) { i ->
-                        val x = w * ((i * 37 % 100) / 100f); val y = h * (0.18f + (i * 53 % 55) / 100f)
-                        drawLine(Color(0xFFBFE6FF).copy(alpha = 0.35f), Offset(x, y), Offset(x - w * 0.012f, y + h * 0.035f), 2.5f)
-                    }
-                }
-                WeatherKind.DUST -> repeat(42) { i ->
-                    val x = w * ((i * 41 % 100) / 100f); val y = h * ((i * 29 % 80) / 100f)
-                    drawCircle(Color(0xFFFFD9A0).copy(alpha = 0.20f), 3f + (i % 4), Offset(x, y))
-                }
-                else -> {}
-            }
-            // تعتيم سفلي لتقوية تباين النصوص والأزرار
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(Color.Transparent, Color.Black.copy(alpha = if (palette.dark) 0.42f else 0.05f)),
-                    startY = h * 0.52f, endY = h
-                ), size = size
-            )
+                    startY = h * 0.52f, endY = h),
+                size = size)
+        }
+        // مطر متحرك بخطوات هادئة (فقط عند المطر)
+        if (palette.weather == WeatherKind.RAIN || palette.bgStyle == BgStyle.RAIN) {
+            var phase by androidx.compose.runtime.remember { mutableFloatStateOf(0f) }
+            if (animationsOn) LaunchedEffect(Unit) {
+                while (true) { delay(90); phase = (phase + 0.045f) % 1f }
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width; val h = size.height
+                val rainColor = Color(0xFFBFE6FF).copy(alpha = 0.38f)
+                points.forEach { (x, y, s) ->
+                    val yy = ((y + phase * (0.6f + s * 0.5f)) % 1f) * h
+                    drawLine(rainColor, Offset(w * x, yy),
+                        Offset(w * x - w * 0.012f, yy + h * 0.035f), 2.5f)
+                }
+            }
         }
     }
 }

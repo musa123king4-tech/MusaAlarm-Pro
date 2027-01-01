@@ -34,7 +34,8 @@ enum class Melody(val label: String, val category: String, val rawName: String, 
 }
 enum class BgStyle(val label: String) {
     STARS("نجوم"), WAVES("موجات"), BUBBLES("فقاعات"), HEARTS("قلوب"),
-    RAIN("مطر"), SNOW("ثلج"), ORBITS("مدارات"), CONFETTI("قصاصات"), AURORA("شفق"), NONE("بدون حركة")
+    RAIN("مطر"), SNOW("ثلج"), ORBITS("مدارات"), CONFETTI("قصاصات"), AURORA("شفق"),
+    GALAXY("مجرة"), CLOUDS("غيوم"), GRID("شبكة نيون"), NONE("بدون حركة")
 }
 enum class ClockStyle(val label: String) { DIGITAL("رقمية"), ANALOG("عقارب"), BOTH("رقمية + عقارب"), WORDS("بالكلمات") }
 
@@ -55,7 +56,13 @@ object Themes {
         AlarmTheme("lava","بركان ", Color.parseColor("#170404"), Color.parseColor("#3D0C02"), Color.parseColor("#FF5722"), Color.parseColor("#FFAB40"), Color.WHITE, Color.parseColor("#2E0D08")),
         AlarmTheme("ice","جليد قطبي ", Color.parseColor("#06121F"), Color.parseColor("#12314F"), Color.parseColor("#81D4FA"), Color.parseColor("#E1F5FE"), Color.WHITE, Color.parseColor("#10293F")),
         AlarmTheme("day","نهاري أبيض ", Color.parseColor("#F4F7FF"), Color.parseColor("#DCE9FF"), Color.parseColor("#5B5BD6"), Color.parseColor("#FF7B54"), Color.parseColor("#141A2E"), Color.WHITE),
-        AlarmTheme("candy","حلوى ", Color.parseColor("#FFF0F6"), Color.parseColor("#FFE3F1"), Color.parseColor("#E91E63"), Color.parseColor("#9C27B0"), Color.parseColor("#33102A"), Color.WHITE)
+        AlarmTheme("candy","حلوى ", Color.parseColor("#FFF0F6"), Color.parseColor("#FFE3F1"), Color.parseColor("#E91E63"), Color.parseColor("#9C27B0"), Color.parseColor("#33102A"), Color.WHITE),
+        AlarmTheme("royal","ملكي بنفسجي", Color.parseColor("#120826"), Color.parseColor("#2E1065"), Color.parseColor("#A78BFA"), Color.parseColor("#F59E0B"), Color.WHITE, Color.parseColor("#1E1040")),
+        AlarmTheme("mint","نعناع صباحي", Color.parseColor("#E6FFF5"), Color.parseColor("#C8F7E3"), Color.parseColor("#059669"), Color.parseColor("#0EA5E9"), Color.parseColor("#06392B"), Color.WHITE),
+        AlarmTheme("desert","رمال الصحراء", Color.parseColor("#2A1808"), Color.parseColor("#5C3A17"), Color.parseColor("#F59E0B"), Color.parseColor("#FDE68A"), Color.WHITE, Color.parseColor("#3D2610")),
+        AlarmTheme("galaxy","مجرة بعيدة", Color.parseColor("#030014"), Color.parseColor("#1B0B3B"), Color.parseColor("#818CF8"), Color.parseColor("#F472B6"), Color.WHITE, Color.parseColor("#120A2E")),
+        AlarmTheme("coffee","قهوة دافئة", Color.parseColor("#1C1008"), Color.parseColor("#3B2414"), Color.parseColor("#D97706"), Color.parseColor("#FCD34D"), Color.WHITE, Color.parseColor("#2A1A0E")),
+        AlarmTheme("skyday","سماء النهار", Color.parseColor("#E0F2FE"), Color.parseColor("#BAE6FD"), Color.parseColor("#0284C7"), Color.parseColor("#F59E0B"), Color.parseColor("#0C2D48"), Color.WHITE)
     )
     fun byId(id: String) = all.firstOrNull { it.id == id } ?: all[0]
 }
@@ -91,7 +98,9 @@ data class AlarmItem(
     var deviceRingtoneTitle: String = "",
     var prayerName: String = "",          // Fajr/Dhuhr/Asr/Maghrib/Isha أو فارغ
     var prayerOffsetMin: Int = 0,         // قبل سالب/بعد موجب
-    var adhkarMode: String = ""           // morning/evening أو فارغ
+    var adhkarMode: String = "",          // morning/evening أو فارغ
+    var bgChoice: String = "app",         // app/weather/theme/custom — خلفية شاشة الرنين
+    var bgCustomUri: String = ""          // صورة من جوال المستخدم لخلفية الرنين
 ) {
     fun timeText(): String {
         val h12 = when { hour == 0 -> 12; hour > 12 -> hour - 12; else -> hour }
@@ -110,7 +119,11 @@ data class AlarmItem(
         if (!enabled) return 0
         if (prayerName.isNotEmpty()) {
             val t = PrayerTimes.cachedTrigger(prayerName, prayerOffsetMin, from)
-            if (t > 0) return t
+            if (t > 0) {
+                if (oneShotDay > 0 && t / 86400000L != oneShotDay) return 0
+                return t
+            }
+            if (oneShotDay > 0) return 0
         }
         val cal = Calendar.getInstance().apply {
             timeInMillis = from; set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -148,6 +161,7 @@ data class AlarmItem(
         put("qrCode", qrCode); put("wakeCheckMin", wakeCheckMin); put("wheel", wheel); put("customAudioUri", customAudioUri)
         put("deviceRingtoneUri", deviceRingtoneUri); put("deviceRingtoneTitle", deviceRingtoneTitle)
         put("prayerName", prayerName); put("prayerOffsetMin", prayerOffsetMin); put("adhkarMode", adhkarMode)
+        put("bgChoice", bgChoice); put("bgCustomUri", bgCustomUri)
     }
     companion object {
         fun fromJson(o: JSONObject): AlarmItem = AlarmItem().apply {
@@ -172,6 +186,7 @@ data class AlarmItem(
             deviceRingtoneUri = o.optString("deviceRingtoneUri",""); deviceRingtoneTitle = o.optString("deviceRingtoneTitle","")
             prayerName = o.optString("prayerName",""); prayerOffsetMin = o.optInt("prayerOffsetMin", 0)
             adhkarMode = o.optString("adhkarMode","")
+            bgChoice = o.optString("bgChoice","app"); bgCustomUri = o.optString("bgCustomUri","")
         }
     }
 }

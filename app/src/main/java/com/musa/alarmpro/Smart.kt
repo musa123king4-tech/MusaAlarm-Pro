@@ -605,7 +605,8 @@ fun VoiceCommandSheet(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Mic, "تحدث", tint = palette.accent, modifier = Modifier.size(40.dp))
+                CompanionAvatar(palette, Store.int(ctx, "companion_points", 0), true,
+                    Modifier.size(72.dp))
             }
             Spacer(Modifier.height(10.dp))
             Text(status, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,

@@ -73,7 +73,7 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
         val t = phase * 60f
         when (style) {
             BgStyle.NONE -> {}
-            BgStyle.STARS, BgStyle.SNOW -> parts.forEach { p ->
+            BgStyle.STARS, BgStyle.SNOW, BgStyle.GALAXY -> parts.forEach { p ->
                 val tw = 0.45f + 0.55f * kotlin.math.abs(sin((t * p.v + p.a).toDouble())).toFloat()
                 paint.color = colorFor(p.hue, (120 * tw).toInt())
                 val y = if (style == BgStyle.SNOW) (p.y + t * 18f * p.v) % h else p.y
@@ -87,7 +87,7 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
                     paint.style = Paint.Style.FILL
                 }
             }
-            BgStyle.BUBBLES -> parts.forEach { p ->
+            BgStyle.BUBBLES, BgStyle.CLOUDS -> parts.forEach { p ->
                 val y = h - ((h - p.y + t * 26f * p.v) % (h + 60f)) + 30f
                 paint.color = colorFor(p.hue, 44); paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.4f
                 canvas.drawCircle(p.x + sin((t * 1.4f + p.a).toDouble()).toFloat() * 12f, y, p.s * 2.6f, paint)
@@ -119,7 +119,7 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
                 canvas.drawRect(x - p.s, y - p.s / 2, x + p.s, y + p.s / 2, paint)
                 canvas.restore()
             }
-            BgStyle.WAVES, BgStyle.AURORA -> {
+            BgStyle.WAVES, BgStyle.AURORA, BgStyle.GRID -> {
                 for (layer in 0..3) {
                     paint.color = colorFor(layer, if (style == BgStyle.AURORA) 30 else 38)
                     val path = Path()
