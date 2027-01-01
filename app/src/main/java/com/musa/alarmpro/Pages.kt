@@ -21,6 +21,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +102,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -153,13 +155,8 @@ fun PageTitle(palette: Palette, icon: ImageVector, title: String, sub: String) {
 
 @Composable
 fun SoftCard(palette: Palette, content: @Composable () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = palette.card),
-        // بلا ظل: الظلال على بطاقات شفافة فوق تدرّج مكلفة أثناء التمرير السريع
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    // Box بخلفية مشكّلة بدل Card: بلا طبقة قصّ إضافية لكل بطاقة أثناء التمرير
+    Box(Modifier.fillMaxWidth().background(palette.card, RoundedCornerShape(24.dp))) {
         Column(Modifier.padding(20.dp)) { content() }
     }
 }
@@ -666,19 +663,18 @@ private fun StatBox(
 /** رفيق مرسوم: بذرة تنمو نبتة ثم شجرة، يتمايل بهدوء. */
 @Composable
 fun CompanionPlant(palette: Palette, points: Int, animationsOn: Boolean, modifier: Modifier) {
-    val transition = rememberInfiniteTransition(label = "plant")
-    val swayState = transition.animateFloat(
-        initialValue = -1f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
-        label = "sway"
-    )
+    var sway by remember { mutableFloatStateOf(0f) }
+    if (animationsOn) androidx.compose.runtime.LaunchedEffect(Unit) {
+        var t = 0f
+        while (true) { kotlinx.coroutines.delay(120); t += 0.12f; sway = sin(t * 2.4f).toFloat() }
+    }
     // تُقرأ القيمة داخل الرسم فقط حتى لا يعيد التمايل تركيب الصفحة كل إطار
     val stageIdx = when {
         points >= 60 -> 5; points >= 35 -> 4; points >= 20 -> 3
         points >= 10 -> 2; points >= 3 -> 1; else -> 0
     }
     Canvas(modifier) {
-        val s = if (animationsOn) swayState.value else 0f
+        val s = if (animationsOn) sway else 0f
         val w = size.width; val h = size.height
         val cx = w / 2
         val groundY = h * 0.88f
@@ -820,11 +816,15 @@ fun companionSpeech(ctx: Context): String {
  */
 @Composable
 fun CompanionAvatar(palette: Palette, points: Int, animationsOn: Boolean, modifier: Modifier) {
-    val transition = rememberInfiniteTransition(label = "avatar")
-    val blink = transition.animateFloat(0f, 1f,
-        infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart), label = "blink")
-    val bob = transition.animateFloat(-1f, 1f,
-        infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Reverse), label = "bob")
+    var blinkT by remember { mutableFloatStateOf(0f) }
+    var bobT by remember { mutableFloatStateOf(0f) }
+    if (animationsOn) androidx.compose.runtime.LaunchedEffect(Unit) {
+        var t = 0f
+        while (true) {
+            kotlinx.coroutines.delay(120); t += 0.12f
+            blinkT = (t % 3.4f) / 3.4f; bobT = sin(t * 2.85f).toFloat()
+        }
+    }
     val stage = when {
         points >= 60 -> 5; points >= 35 -> 4; points >= 20 -> 3
         points >= 10 -> 2; points >= 3 -> 1; else -> 0
@@ -832,7 +832,7 @@ fun CompanionAvatar(palette: Palette, points: Int, animationsOn: Boolean, modifi
     Canvas(modifier) {
         val w = size.width; val h = size.height
         val cx = w / 2
-        val lift = if (animationsOn) bob.value * h * 0.015f else 0f
+        val lift = if (animationsOn) bobT * h * 0.015f else 0f
         val headW = w * 0.72f; val headH = h * 0.58f
         val headX = cx - headW / 2; val headY = h * 0.30f + lift
         val green = Color(0xFF2ECC71); val darkGreen = Color(0xFF1E9E57)
@@ -903,7 +903,7 @@ fun CompanionAvatar(palette: Palette, points: Int, animationsOn: Boolean, modifi
         // عينان مضيئتان ترمشان (أو مغمضتان في مرحلة البذرة النائمة)
         val eyeY = headY + headH * 0.42f
         val eyeDx = faceW * 0.22f
-        val blinking = animationsOn && blink.value > 0.96f
+        val blinking = animationsOn && blinkT > 0.92f
         if (stage == 0 || blinking) {
             listOf(-1f, 1f).forEach { side ->
                 drawArc(palette.accent, startAngle = 15f, sweepAngle = 150f, useCenter = false,
@@ -1243,7 +1243,7 @@ fun SettingsPage(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("منبّه موسى الأسطوري v1.3 • تطبيق مستقل، مو تطبيق نظام",
+                Text("منبّه موسى الأسطوري v1.4 • تطبيق مستقل، مو تطبيق نظام",
                     style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
@@ -1256,39 +1256,36 @@ fun SettingsPage(
 @Composable
 fun ThemePreviewGrid(palette: Palette, selectedId: String, onPick: (AlarmTheme) -> Unit) {
     val ctx = LocalContext.current
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val cols = if (maxWidth > 520.dp) 4 else 3
-    val itemW = (maxWidth - 10.dp * (cols - 1)) / cols
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        maxItemsInEachRow = cols
-    ) {
-        Themes.all.forEach { t ->
-            val locked = !Unlocks.themeUnlocked(ctx, t.id)
+    // عمودان متساويان يملآن العرض كاملًا (طلب موسى): weight بدل عرض محسوب
+    // كان يقصّ عمودًا كاملًا بسبب تقريب البكسل ويترك فراغًا على اليسار
+    val unlocked = remember { Themes.all.associate { it.id to Unlocks.themeUnlocked(ctx, it.id) } }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Themes.all.chunked(2).forEach { rowThemes ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        rowThemes.forEach { t ->
+            val locked = unlocked[t.id] != true
             val sel = selectedId == t.id
             Column(
-                Modifier.width(itemW).clip(RoundedCornerShape(18.dp))
+                Modifier.weight(1f)
                     .border(
                         if (sel) 2.5.dp else 1.dp,
                         if (sel) palette.accent else palette.cardBorder,
                         RoundedCornerShape(18.dp)
                     )
-                    .bounceClick { onPick(t) }
-                    .padding(6.dp),
+                    .clickable { onPick(t) }
+                    .padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
-                    Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(13.dp))
+                    Modifier.fillMaxWidth().height(112.dp)
                         .background(
-                            Brush.verticalGradient(
-                                listOf(Color(t.bg1), Color(t.bg2))
-                            )
+                            remember(t.id) { Brush.verticalGradient(listOf(Color(t.bg1), Color(t.bg2))) },
+                            RoundedCornerShape(13.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     // ساعة مصغرة بألوان الثيم
-                    Canvas(Modifier.size(56.dp)) {
+                    Canvas(Modifier.size(74.dp)) {
                         drawCircle(Color(t.accent), size.minDimension / 2,
                             style = Stroke(3.5f))
                         drawLine(
@@ -1304,7 +1301,8 @@ fun ThemePreviewGrid(palette: Palette, selectedId: String, onPick: (AlarmTheme) 
                     }
                     if (locked) {
                         Box(
-                            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+                            Modifier.fillMaxSize().background(
+                                Color.Black.copy(alpha = 0.45f), RoundedCornerShape(13.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Lock, null, tint = Color.White,
@@ -1332,7 +1330,9 @@ fun ThemePreviewGrid(palette: Palette, selectedId: String, onPick: (AlarmTheme) 
                 }
             }
         }
-    }
+        if (rowThemes.size == 1) Spacer(Modifier.weight(1f))
+        }
+        }
     }
 }
 
@@ -1382,30 +1382,28 @@ fun AccentRow(palette: Palette, current: Int, onPick: (Int) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BgPreviewGrid(palette: Palette, selected: BgStyle, onPick: (BgStyle) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val cols = if (maxWidth > 520.dp) 5 else 4
-    val itemW = (maxWidth - 10.dp * (cols - 1)) / cols
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        maxItemsInEachRow = cols
-    ) {
-        BgStyle.values().forEach { s ->
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BgStyle.values().toList().chunked(3).forEach { rowStyles ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        rowStyles.forEach { s ->
             val sel = selected == s
             Column(
-                Modifier.width(itemW).clip(RoundedCornerShape(16.dp))
+                Modifier.weight(1f)
                     .border(
                         if (sel) 2.5.dp else 1.dp,
                         if (sel) palette.accent else palette.cardBorder,
                         RoundedCornerShape(16.dp)
                     )
-                    .bounceClick { onPick(s) }
-                    .padding(5.dp),
+                    .clickable { onPick(s) }
+                    .padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Canvas(
-                    Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(11.dp))
-                        .background(Brush.verticalGradient(listOf(palette.phase.top, palette.phase.bottom)))
+                    Modifier.fillMaxWidth().height(80.dp)
+                        .background(
+                            remember(palette.phase) {
+                                Brush.verticalGradient(listOf(palette.phase.top, palette.phase.bottom)) },
+                            RoundedCornerShape(11.dp))
                 ) {
                     val w = size.width; val h = size.height
                     val c = palette.accent
@@ -1514,37 +1512,34 @@ fun BgPreviewGrid(palette: Palette, selected: BgStyle, onPick: (BgStyle) -> Unit
                     color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
             }
         }
-    }
+        repeat(3 - rowStyles.size) { Spacer(Modifier.weight(1f)) }
+        }
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClockPreviewRow(palette: Palette, selected: ClockStyle, onPick: (ClockStyle) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val cols = if (maxWidth > 420.dp) 4 else 2
-    val itemW = (maxWidth - 10.dp * (cols - 1)) / cols
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        maxItemsInEachRow = cols
-    ) {
-        ClockStyle.values().forEach { s ->
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ClockStyle.values().toList().chunked(2).forEach { rowStyles ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        rowStyles.forEach { s ->
             val sel = selected == s
             Column(
-                Modifier.width(itemW).clip(RoundedCornerShape(16.dp))
+                Modifier.weight(1f)
                     .border(
                         if (sel) 2.5.dp else 1.dp,
                         if (sel) palette.accent else palette.cardBorder,
                         RoundedCornerShape(16.dp)
                     )
-                    .bounceClick { onPick(s) }
-                    .padding(6.dp),
+                    .clickable { onPick(s) }
+                    .padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
-                    Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(11.dp))
-                        .background(palette.card),
+                    Modifier.fillMaxWidth().height(66.dp)
+                        .background(palette.card, RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     when (s) {
@@ -1571,7 +1566,9 @@ fun ClockPreviewRow(palette: Palette, selected: ClockStyle, onPick: (ClockStyle)
                     color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
             }
         }
-    }
+        if (rowStyles.size == 1) Spacer(Modifier.weight(1f))
+        }
+        }
     }
 }
 

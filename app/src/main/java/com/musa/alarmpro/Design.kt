@@ -202,16 +202,18 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
                 ?.asImageBitmap()
         }.getOrNull()
     }
-    val drift = if (animationsOn) {
-        val transition = rememberInfiniteTransition(label = "sun")
-        transition.animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 90000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse),
-            label = "sunDrift"
-        )
-    } else null
+    // انجراف بخطوات 200ms: حركة الشمس على قوس 90 ثانية بطيئة جدًا، فلا حاجة
+    // لإبطال التخطيط 60 مرة بالثانية أثناء التمرير — الخطوة هنا أقل من بكسل
+    var driftT by remember { mutableFloatStateOf(0.35f) }
+    if (animationsOn) LaunchedEffect(Unit) {
+        var dir = 1f
+        while (true) {
+            delay(200)
+            driftT += dir * (0.2f / 90f)
+            if (driftT >= 1f) { driftT = 1f; dir = -1f }
+            if (driftT <= 0f) { driftT = 0f; dir = 1f }
+        }
+    }
     // جسيمات نمط الخلفية: نقاط ثابتة محسوبة مرة، لا عشوائية أثناء الرسم
     val points = remember(palette.bgStyle, palette.particleDensity) {
         val n = palette.particleDensity.coerceIn(10, 110)
@@ -245,7 +247,7 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
         }
         Box(
             Modifier.size(orbBoxDp).offset {
-                val t = drift?.value ?: 0.35f
+                val t = driftT
                 val wPx = with(density) { maxWidth.toPx() }
                 val hPx = with(density) { maxHeight.toPx() }
                 val boxPx = with(density) { orbBoxDp.toPx() }
@@ -268,11 +270,17 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
                         Offset(cx - r * 0.18f, cy - r * 0.18f))
                 } else {
                     // هلال حقيقي بمسار EvenOdd: لا دائرة سوداء فوق القمر أبدًا
-                    val crescent = androidx.compose.ui.graphics.Path().apply {
-                        fillType = PathFillType.EvenOdd
+                    val moonDisc = androidx.compose.ui.graphics.Path().apply {
                         addOval(androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r))
+                    }
+                    val shadowDisc = androidx.compose.ui.graphics.Path().apply {
                         addOval(androidx.compose.ui.geometry.Rect(
                             cx - r * 0.18f, cy - r * 1.12f, cx + r * 1.62f, cy + r * 0.72f))
+                    }
+                    // طرح حقيقي: EvenOdd كان يُبقي الجزء غير المتقاطع من الدائرة الثانية
+                    // فيظهر قمر ثانٍ وبينهما سواد — هذا سبب الانقسام في لقطات موسى
+                    val crescent = androidx.compose.ui.graphics.Path().apply {
+                        op(moonDisc, shadowDisc, androidx.compose.ui.graphics.PathOperation.Difference)
                     }
                     drawPath(crescent, palette.orb.copy(alpha = orbAlpha))
                     // فوهات خفيفة على الجزء المضيء
