@@ -111,8 +111,13 @@ object CloudAiKey {
 }
 
 object CloudAi {
-    // نماذج تُجرَّب بالترتيب حتى ينجح واحد (توفرها يختلف حسب الحساب/المشروع)
-    private val MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash")
+    // النماذج تتقاعد بسرعة (2.0 أُغلق و2.5 للمستخدمين القدامى فقط)، فلا نثبّت أسماء:
+    // نكتشف المتاح فعليًا لمفتاح المستخدم من قائمة النماذج، مع بدائل احتياطية حديثة.
+    private val FALLBACK_MODELS = listOf(
+        "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest",
+        "gemini-helium", "gemini-3.6-flash", "gemini-2.5-flash-lite"
+    )
+    @Volatile private var cachedModel: String = ""
     private fun endpoint(model: String) =
         "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
@@ -125,35 +130,112 @@ object CloudAi {
         return Store.get(ctx, id)
     }
 
-    private fun postOnce(model: String, key: String, body: JSONObject): JSONObject {
-        val conn = URL(endpoint(model)).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
+    private fun http(method: String, url: String, key: String, body: JSONObject?,
+                     authInQuery: Boolean = false): Pair<Int, String> {
+        val full = if (authInQuery) "$url?key=${java.net.URLEncoder.encode(key.trim(), "UTF-8")}" else url
+        val conn = URL(full).openConnection() as HttpURLConnection
+        conn.requestMethod = method
         conn.connectTimeout = 20000; conn.readTimeout = 30000
-        conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("x-goog-api-key", key.trim())
-        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        // مفاتيح AQ. الجديدة ومفاتيح AIza القديمة كلاهما يعمل بالترويسة على النطاق الأصلي
+        if (!authInQuery) conn.setRequestProperty("x-goog-api-key", key.trim())
+        if (body != null) {
+            conn.doOutput = true
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        }
         val code = conn.responseCode
         val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.readText().orEmpty()
         conn.disconnect()
-        if (code !in 200..299) {
-            val msg = runCatching {
-                JSONObject(text).optJSONObject("error")?.optString("message").orEmpty()
-            }.getOrDefault("").replace(key.trim(), "•••").take(180)
-            throw IllegalStateException("HTTP $code ($model)" + if (msg.isNotBlank()) ": $msg" else "")
+        return code to text
+    }
+
+    private fun errorText(code: Int, text: String, key: String, where: String): String {
+        val err = runCatching { JSONObject(text).optJSONObject("error") }.getOrNull()
+        val status = err?.optString("status").orEmpty()
+        val msg = err?.optString("message").orEmpty()
+            .replace(key.trim(), "•••").take(200)
+        val hint = when {
+            status.contains("ACCESS_TOKEN_TYPE_UNSUPPORTED") || code == 401 ->
+                " — جرّب إنشاء مفتاح جديد في مشروع جديد من AI Studio"
+            code == 403 -> " — المفتاح مقيد أو الخدمة غير مفعلة على مشروعه"
+            code == 429 -> " — وصلت حد الحصة المجانية، جرّب لاحقًا"
+            code == 404 -> " — النموذج غير متاح لهذا المفتاح"
+            else -> ""
         }
+        return "HTTP $code ($where)" +
+            (if (status.isNotBlank()) " $status" else "") +
+            (if (msg.isNotBlank()) ": $msg" else "") + hint
+    }
+
+    /** يكتشف نماذج توليد النص المتاحة فعليًا لهذا المفتاح، مرتبة بالأرخص/الأسرع أولًا. */
+    private fun discoverModels(key: String): List<String> {
+        val (code, text) = http("GET",
+            "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", key, null)
+        if (code !in 200..299) throw IllegalStateException(errorText(code, text, key, "قائمة النماذج"))
+        val arr = JSONObject(text).optJSONArray("models") ?: JSONArray()
+        val names = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            val methods = m.optJSONArray("supportedGenerationMethods") ?: continue
+            var canGenerate = false
+            for (j in 0 until methods.length())
+                if (methods.optString(j) == "generateContent") canGenerate = true
+            val name = m.optString("name").removePrefix("models/")
+            // نستبعد نماذج الصور/الصوت/التضمين: نريد نصًا فقط
+            if (canGenerate && name.startsWith("gemini") &&
+                listOf("image", "tts", "live", "embedding", "audio", "nano-banana")
+                    .none { name.contains(it) }) names.add(name)
+        }
+        val rank = listOf("flash-lite", "flash", "helium", "hydrogen", "pro")
+        return names.sortedWith(compareBy(
+            { n: String -> rank.indexOfFirst { n.contains(it) }.let { if (it < 0) 99 else it } },
+            { n: String -> if (n.contains("preview")) 1 else 0 }
+        ))
+    }
+
+    private fun postOnce(model: String, key: String, body: JSONObject,
+                         authInQuery: Boolean = false): JSONObject {
+        val (code, text) = http("POST", endpoint(model), key, body, authInQuery)
+        if (code !in 200..299)
+            throw IllegalStateException(errorText(code, text, key, model))
         return JSONObject(text)
     }
 
-    /** يجرّب النماذج بالترتيب؛ يرمي آخر خطأ حقيقي إن فشلت كلها. */
+    /**
+     * يجرّب النماذج المكتشفة لمفتاح المستخدم بالترتيب، وعند 401 يجرّب المصادقة
+     * بمعامل الرابط للمفاتيح القديمة. يرمي أول/آخر خطأ حقيقي كاملًا إن فشلت كلها.
+     */
     private fun post(key: String, body: JSONObject): JSONObject {
-        var last: Exception? = null
-        for (model in MODELS) {
-            try { return postOnce(model, key, body) }
-            catch (e: Exception) { last = e }
+        val models = (listOf(cachedModel).filter { it.isNotEmpty() } +
+            runCatching { discoverModels(key) }.getOrElse { e ->
+                // فشل قائمة النماذج غالبًا يعني مشكلة مفتاح: نجرّب الاحتياطية ثم نعرض خطأ القائمة
+                FALLBACK_MODELS
+            } + FALLBACK_MODELS).distinct()
+        var firstError: Exception? = null
+        var lastError: Exception? = null
+        for (model in models.take(6)) {
+            try {
+                val r = postOnce(model, key, body)
+                cachedModel = model
+                return r
+            } catch (e: Exception) {
+                if (firstError == null) firstError = e
+                lastError = e
+                val msg = e.message.orEmpty()
+                if (msg.contains("HTTP 401") || msg.contains("HTTP 403")) {
+                    // بديل مصادقة للمفاتيح القديمة AIza
+                    try {
+                        val r = postOnce(model, key, body, authInQuery = true)
+                        cachedModel = model
+                        return r
+                    } catch (e2: Exception) { lastError = e2 }
+                    break // مشكلة مفتاح لا نموذج: لا فائدة من تجربة بقية النماذج
+                }
+                if (msg.contains("HTTP 429")) break // حصة: الانتظار هو الحل
+            }
         }
-        throw last ?: IllegalStateException("تعذر الاتصال")
+        throw firstError ?: lastError ?: IllegalStateException("تعذر الاتصال")
     }
 
     /** اختبار اتصال بسيط بالمفتاح. يُستدعى من خيط خلفي. */
@@ -167,10 +249,10 @@ object CloudAi {
         return try {
             val r = post(key, body)
             if (r.optJSONArray("candidates")?.length()?.let { it > 0 } == true)
-                "الاتصال يعمل، الذكاء السحابي جاهز"
+                "الاتصال يعمل بالنموذج $cachedModel، الذكاء السحابي جاهز"
             else "وصل رد بلا محتوى — جرّب مرة ثانية"
         } catch (e: Exception) {
-            "تعذر الاتصال: " + (e.message ?: e.javaClass.simpleName).take(220)
+            "تعذر الاتصال: " + (e.message ?: e.javaClass.simpleName).take(320)
         }
     }
 

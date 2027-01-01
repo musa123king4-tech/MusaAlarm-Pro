@@ -753,17 +753,31 @@ object SystemLinks {
     }
 
     fun openClockApp(ctx: Context) {
-        val intents = listOf(
-            Intent(AlarmClock.ACTION_SHOW_ALARMS),
-            ctx.packageManager.getLaunchIntentForPackage("com.sec.android.app.clockpackage"),
-            ctx.packageManager.getLaunchIntentForPackage("com.google.android.deskclock")
-        )
-        for (i in intents) {
-            if (i == null) continue
-            try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }
-            catch (_: Exception) {}
+        // السبب القديم: نية SHOW_ALARMS كانت تُحسم لتطبيقنا نفسه لأنه يعلنها في
+        // المانيفست، فيفتح نفسه بدل ساعة سامسونج. الحل: حزمة الساعة صراحة أولًا،
+        // ثم أي نشاط يعالج النية غير حزمتنا.
+        val pm = ctx.packageManager
+        val candidates = mutableListOf<Intent>()
+        listOf("com.sec.android.app.clockpackage", "com.google.android.deskclock",
+            "com.android.deskclock", "com.oneplus.deskclock", "com.coloros.alarmclock")
+            .forEach { pkg ->
+                pm.getLaunchIntentForPackage(pkg)?.let { candidates.add(it) }
+                candidates.add(Intent(AlarmClock.ACTION_SHOW_ALARMS).setPackage(pkg))
+            }
+        runCatching {
+            pm.queryIntentActivities(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)
+                .filter { it.activityInfo.packageName != ctx.packageName }
+                .forEach { ri ->
+                    candidates.add(Intent(AlarmClock.ACTION_SHOW_ALARMS).setClassName(
+                        ri.activityInfo.packageName, ri.activityInfo.name))
+                }
         }
-        Toast.makeText(ctx, "ما لقيت تطبيق ساعة", Toast.LENGTH_SHORT).show()
+        for (i in candidates) {
+            try {
+                ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return
+            } catch (_: Exception) {}
+        }
+        Toast.makeText(ctx, "ما قدرت أفتح تطبيق الساعة على هذا الجهاز", Toast.LENGTH_LONG).show()
     }
 
     fun openWeatherApp(ctx: Context) {

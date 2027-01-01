@@ -819,6 +819,8 @@ fun SettingsPage(
     ) {
         item { PageTitle(palette, Icons.Filled.Palette, "الإعدادات", "المظهر والموثوقية والنسخ") }
         item { CloudAiSettingsCard(palette) }
+        item { UpdateSettingsCard(palette) }
+        item { DeleteAllAlarmsCard(palette, onAlarmsChanged) }
         item {
             SoftCard(palette) {
                 CardHead(palette, Icons.Filled.Notifications, "الارتباط بالساعة والطقس والمساعد", "نوايا نظام قياسية، بلا ادعاء تكامل غير موجود")
@@ -967,7 +969,7 @@ fun SettingsPage(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("منبّه موسى الأسطوري v1.0 • تطبيق مستقل، مو تطبيق نظام",
+                Text("منبّه موسى الأسطوري v1.2 • تطبيق مستقل، مو تطبيق نظام",
                     style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }

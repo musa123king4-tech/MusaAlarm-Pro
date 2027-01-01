@@ -160,25 +160,26 @@ fun AlarmComposeTheme(palette: Palette, content: @Composable () -> Unit) {
  */
 @Composable
 fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = Modifier) {
-    // حركة الشمس بطيئة جدًا: تحديث مرة بالثانية يكفي، بدل إعادة رسم الشاشة كل إطار
-    // الحالة تُقرأ داخل مرحلة الرسم فقط: تحديث الشمس لا يعيد تركيب أي محتوى
-    val driftState = androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableFloatStateOf(0.35f) }
-    androidx.compose.runtime.LaunchedEffect(animationsOn) {
-        if (!animationsOn) { driftState.floatValue = 0.35f; return@LaunchedEffect }
-        var dir = 1f
-        while (true) {
-            kotlinx.coroutines.delay(5000)
-            driftState.floatValue += dir / 18f
-            if (driftState.floatValue >= 1f) { driftState.floatValue = 1f; dir = -1f }
-            if (driftState.floatValue <= 0f) { driftState.floatValue = 0f; dir = 1f }
-        }
-    }
+    // الشمس تتحرك بسلاسة مستمرة لا قفزًا كل 5 ثوانٍ: قيمة الأنيميشن تُقرأ داخل
+    // مرحلة الرسم فقط، فلا إعادة تركيب للمحتوى ولا تقطيع للتمرير؛ يُعاد رسم
+    // طبقة الخلفية وحدها وهي رسم خفيف.
+    val drift = if (animationsOn) {
+        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "sun")
+        transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(
+                    durationMillis = 90000,
+                    easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "sunDrift"
+        )
+    } else null
     val skyBrush = remember(palette.top, palette.bottom) {
         Brush.verticalGradient(listOf(palette.top, palette.bottom)) }
     Box(modifier.fillMaxSize().background(skyBrush)) {
         Canvas(Modifier.fillMaxSize()) {
-            val t = driftState.floatValue
+            val t = drift?.value ?: 0.35f
             val w = size.width; val h = size.height
             // مسار قوسي هادئ للشمس/القمر أعلى الشاشة
             // الشمس/القمر خلف المحتوى دائمًا وفي جهة بعيدة عن ترويسة RTL حتى لا تزاحم التاريخ

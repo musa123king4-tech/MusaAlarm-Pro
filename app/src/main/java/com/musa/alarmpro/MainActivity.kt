@@ -330,6 +330,7 @@ private fun AlarmsRoot() {
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    item { UpdateBanner(palette) }
                     // ===== المنبه القادم: خط كبير وعدّ تنازلي حي =====
                     item {
                         // نبضة الثانية معزولة هنا: تعيد تركيب هذا العنوان فقط لا القائمة
