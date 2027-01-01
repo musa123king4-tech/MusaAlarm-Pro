@@ -65,3 +65,8 @@
 كل دفع إلى `main` يشغّل GitHub Actions (`.github/workflows/build.yml`):
 JDK 17 + Gradle 8.7 ← `gradle assembleDebug` ← APK باسم `MusaAlarmPro-APK`
 في تبويب Actions ← آخر تشغيل ناجح ← Artifacts.
+
+## إعادة بناء الواجهة بـJetpack Compose (قيد الاعتماد)
+- صفحة المنبهات وشاشة الرنين أعيد بناؤهما من الصفر بـCompose: سماء متدرجة حسب الوقت (فجر/نهار/مغرب/ليل) مع شمس/هلال هادئ، خط Tajawal، أيقونات Vector، شريط سفلي (المنبهات/النوم/رفيقي/الإعدادات)، عجلة وقت دوّارة للإضافة السريعة، وترحيب صلاحيات خطوة خطوة عند أول تشغيل.
+- صفحات النوم/رفيقي/الإعدادات والأدوات ما زالت على الشاشات الحالية مؤقتًا حتى اعتماد التصميم الجديد من صور الجوال.
+- الإصدارات: Compose BOM 2024.06.00، Material3، activity-compose 1.9.0، Compose Compiler 1.5.14 مع Kotlin 1.9.24 وcompileSdk 34 وGradle 8.7.
