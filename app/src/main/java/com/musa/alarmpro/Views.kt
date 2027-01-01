@@ -75,7 +75,7 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
             BgStyle.NONE -> {}
             BgStyle.STARS, BgStyle.SNOW -> parts.forEach { p ->
                 val tw = 0.45f + 0.55f * kotlin.math.abs(sin((t * p.v + p.a).toDouble())).toFloat()
-                paint.color = colorFor(p.hue, (200 * tw).toInt())
+                paint.color = colorFor(p.hue, (120 * tw).toInt())
                 val y = if (style == BgStyle.SNOW) (p.y + t * 18f * p.v) % h else p.y
                 val x = if (style == BgStyle.SNOW) p.x + sin((t + p.a).toDouble()).toFloat() * 14f else p.x
                 canvas.drawCircle(x, y, p.s * tw, paint)
@@ -89,7 +89,7 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
             }
             BgStyle.BUBBLES -> parts.forEach { p ->
                 val y = h - ((h - p.y + t * 26f * p.v) % (h + 60f)) + 30f
-                paint.color = colorFor(p.hue, 70); paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.4f
+                paint.color = colorFor(p.hue, 44); paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.4f
                 canvas.drawCircle(p.x + sin((t * 1.4f + p.a).toDouble()).toFloat() * 12f, y, p.s * 2.6f, paint)
                 paint.style = Paint.Style.FILL
             }
@@ -97,7 +97,7 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
                 val y = h - ((h - p.y + t * 20f * p.v) % (h + 80f)) + 40f
                 val x = p.x + sin((t + p.a).toDouble()).toFloat() * 16f
                 val s = p.s * 2.2f
-                paint.color = colorFor(p.hue, 150)
+                paint.color = colorFor(p.hue, 92)
                 val path = Path().apply {
                     moveTo(x, y + s * 0.9f)
                     cubicTo(x - s * 1.4f, y - s * 0.2f, x - s * 0.7f, y - s * 1.3f, x, y - s * 0.45f)
@@ -107,21 +107,21 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
             }
             BgStyle.RAIN -> parts.forEach { p ->
                 val y = (p.y + t * 260f * p.v) % h
-                paint.color = colorFor(p.hue, 110); paint.strokeWidth = 2f; paint.style = Paint.Style.STROKE
+                paint.color = colorFor(p.hue, 66); paint.strokeWidth = 2f; paint.style = Paint.Style.STROKE
                 canvas.drawLine(p.x, y, p.x - 6f, y + 26f + p.s * 3f, paint)
                 paint.style = Paint.Style.FILL
             }
             BgStyle.CONFETTI -> parts.forEach { p ->
                 val y = (p.y + t * 42f * p.v) % h
                 val x = p.x + sin((t * 2f + p.a).toDouble()).toFloat() * 20f
-                paint.color = colorFor(p.hue, 200)
+                paint.color = colorFor(p.hue, 120)
                 canvas.save(); canvas.rotate((t * 90f * p.v + p.a) % 360f, x, y)
                 canvas.drawRect(x - p.s, y - p.s / 2, x + p.s, y + p.s / 2, paint)
                 canvas.restore()
             }
             BgStyle.WAVES, BgStyle.AURORA -> {
                 for (layer in 0..3) {
-                    paint.color = colorFor(layer, if (style == BgStyle.AURORA) 46 else 60)
+                    paint.color = colorFor(layer, if (style == BgStyle.AURORA) 30 else 38)
                     val path = Path()
                     val baseY = h * (0.55f + layer * 0.11f)
                     path.moveTo(0f, h)
@@ -137,7 +137,7 @@ class AnimatedBackgroundView(ctx: Context) : View(ctx) {
             BgStyle.ORBITS -> {
                 val cx = w / 2; val cy = h * 0.34f
                 for (ring in 1..4) {
-                    paint.color = colorFor(ring, 60); paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.8f
+                    paint.color = colorFor(ring, 38); paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.8f
                     canvas.drawCircle(cx, cy, ring * w * 0.11f, paint)
                     paint.style = Paint.Style.FILL
                     val ang = t * (0.5f / ring) + ring * 1.7f
@@ -175,7 +175,7 @@ class AnalogClockView(ctx: Context) : View(ctx) {
         if (r <= 0) return
         paint.style = Paint.Style.FILL; paint.color = theme.card
         canvas.drawCircle(cx, cy, r, paint)
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = 5f; paint.color = theme.accent
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 3.5f; paint.color = theme.accent
         canvas.drawCircle(cx, cy, r, paint)
         for (i in 0 until 60) {
             val ang = i * PI / 30
@@ -204,5 +204,40 @@ class AnalogClockView(ctx: Context) : View(ctx) {
         hand(sec / 60f, r * 0.86f, 3.4f, theme.accent2)
         paint.style = Paint.Style.FILL; paint.color = theme.accent2
         canvas.drawCircle(cx, cy, 9f, paint)
+    }
+}
+
+/** حلقة تقدم دائرية (جاهزية فحص المنبه / نمو الرفيق) مع نسبة في المنتصف. */
+class ProgressRingView(ctx: Context) : View(ctx) {
+    var theme: AlarmTheme = Themes.all[0]
+    var fraction: Float = 0f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    var centerText: String = ""
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f; val cy = height / 2f
+        val stroke = width * 0.09f
+        val r = minOf(cx, cy) - stroke
+        if (r <= 0) return
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = stroke
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = Color.argb(46, Color.red(theme.text), Color.green(theme.text), Color.blue(theme.text))
+        canvas.drawCircle(cx, cy, r, paint)
+        paint.shader = android.graphics.SweepGradient(
+            cx, cy, intArrayOf(theme.accent, theme.accent2, theme.accent), null
+        )
+        canvas.save(); canvas.rotate(-90f, cx, cy)
+        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, 0f, 360f * fraction, false, paint)
+        canvas.restore()
+        paint.shader = null
+        if (centerText.isNotEmpty()) {
+            paint.style = Paint.Style.FILL; paint.color = theme.text
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = width * 0.24f
+            paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            val fm = paint.fontMetrics
+            canvas.drawText(centerText, cx, cy - (fm.ascent + fm.descent) / 2, paint)
+        }
     }
 }
