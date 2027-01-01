@@ -324,6 +324,7 @@ fun SleepPage(palette: Palette, nowMs: Long) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { PageTitle(palette, Icons.Filled.Bedtime, "النوم", "نم زين واصحَ أسطورة") }
+        item { SleepAssistantCard(palette) }
 
         item {
             SoftCard(palette) {
@@ -751,6 +752,35 @@ fun SettingsPage(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { PageTitle(palette, Icons.Filled.Palette, "الإعدادات", "المظهر والموثوقية والنسخ") }
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Notifications, "الارتباط بالساعة والطقس والمساعد", "نوايا نظام قياسية، بلا ادعاء تكامل غير موجود")
+                Spacer(Modifier.height(10.dp))
+                Text("Gemini وBixby يوجّهان «حط منبه» لتطبيق المنبه الافتراضي؛ اجعلنا الافتراضي من إعدادات التطبيقات الافتراضية إن ظهر خيار المنبه.",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                Spacer(Modifier.height(8.dp))
+                Text("طقسنا من Open-Meteo لأن سامسونج لا توفر API طقس عامًا لتطبيقات الطرف الثالث.",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { SystemLinks.openClockApp(ctx) },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                        Text("تطبيق الساعة", color = Color.White)
+                    }
+                    Button(onClick = { SystemLinks.openWeatherApp(ctx) },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                        Text("تطبيق الطقس", color = Color.White)
+                    }
+                    Button(onClick = { SystemLinks.openDefaultAppsSettings(ctx) },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                        Text("الافتراضي", color = Color.White)
+                    }
+                }
+            }
+        }
 
         item {
             SoftCard(palette) {

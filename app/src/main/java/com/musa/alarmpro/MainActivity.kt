@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Bedtime
@@ -127,6 +128,48 @@ class MainActivity : ComponentActivity() {
         handleShortcut(intent)
     }
     private fun handleShortcut(intent: Intent?) {
+        // نوايا النظام القياسية: Gemini/المساعد/Bixby يوجهونها لتطبيق المنبه المختار
+        when (intent?.action) {
+            android.provider.AlarmClock.ACTION_SET_ALARM -> {
+                val h = intent.getIntExtra(android.provider.AlarmClock.EXTRA_HOUR, 7)
+                val m = intent.getIntExtra(android.provider.AlarmClock.EXTRA_MINUTES, 0)
+                val msg = intent.getStringExtra(android.provider.AlarmClock.EXTRA_MESSAGE)
+                val days = intent.getIntegerArrayListExtra(android.provider.AlarmClock.EXTRA_DAYS)
+                var mask = 0
+                days?.forEach { d -> mask = mask or (1 shl (d - 1)) } // Calendar: 1=أحد
+                val a = AlarmItem(hour = h, minute = m, label = msg ?: "منبه المساعد", daysMask = mask)
+                Store.upsert(this, a); Scheduler.schedule(this, a)
+                Toast.makeText(this, "منبه ${a.timeText()}، ${a.daysText()}", Toast.LENGTH_LONG).show()
+                return
+            }
+            android.provider.AlarmClock.ACTION_SET_TIMER -> {
+                val sec = intent.getIntExtra(android.provider.AlarmClock.EXTRA_LENGTH, 0)
+                if (sec > 0) {
+                    val cal = Calendar.getInstance().apply { add(Calendar.SECOND, sec) }
+                    val msg = intent.getStringExtra(android.provider.AlarmClock.EXTRA_MESSAGE)
+                    val a = AlarmItem(hour = cal.get(Calendar.HOUR_OF_DAY),
+                        minute = cal.get(Calendar.MINUTE), label = msg ?: "مؤقت المساعد",
+                        task = TaskType.NONE)
+                    Store.upsert(this, a); Scheduler.schedule(this, a)
+                    Toast.makeText(this, "مؤقت يرن ${a.timeText()}", Toast.LENGTH_LONG).show()
+                }
+                return
+            }
+            android.provider.AlarmClock.ACTION_DISMISS_ALARM -> {
+                RingingService.stop(this)
+                Scheduler.nextAlarm(this)?.first?.let { a ->
+                    a.enabled = false; Store.upsert(this, a); Scheduler.cancel(this, a)
+                }
+                return
+            }
+            android.provider.AlarmClock.ACTION_SNOOZE_ALARM -> {
+                Scheduler.nextAlarm(this)?.first?.let { Scheduler.scheduleSnooze(this, it) }
+                RingingService.stop(this)
+                return
+            }
+            android.provider.AlarmClock.ACTION_SHOW_ALARMS,
+            android.provider.AlarmClock.ACTION_SHOW_TIMERS -> return // تفتح الرئيسية/الأدوات
+        }
         when (intent?.action) {
             "com.musa.alarmpro.NEW_ALARM" ->
                 startActivity(Intent(this, EditorActivity::class.java))
@@ -199,6 +242,7 @@ private fun AlarmsRoot() {
     var showSearch by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AlarmItem?>(null) }
     var showSheet by remember { mutableStateOf(false) }
+    var showVoice by remember { mutableStateOf(false) }
     var showOnboarding by remember {
         mutableStateOf(!Store.bool(ctx, "onboarding_done", false))
     }
@@ -320,6 +364,8 @@ private fun AlarmsRoot() {
                     }
                     // ===== رفيق مضغوط (من الخطة الأولى) =====
                     item { Box(Modifier.bounceClick { tab = 2 }) { CompanionStrip(palette) } }
+                    item { SleepAssistantCard(palette) }
+                    item { SystemAlarmCard(palette, nowMs) }
                     // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
                     item {
                         Column {
@@ -396,6 +442,17 @@ private fun AlarmsRoot() {
                     .navigationBarsPadding()
                     .padding(end = 24.dp, bottom = 92.dp)
             ) { Icon(Icons.Filled.Add, "منبه جديد", Modifier.size(28.dp)) }
+
+            if (tab == 0) FloatingActionButton(
+                onClick = { showVoice = true },
+                containerColor = palette.accent, contentColor = Color.White,
+                shape = CircleShape,
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 24.dp, bottom = 164.dp)
+            ) { Icon(Icons.Filled.Mic, "أمر صوتي", Modifier.size(28.dp)) }
+            if (showVoice) VoiceCommandSheet(palette,
+                onDismiss = { showVoice = false }, onDone = { reload() })
 
             // ===== ورقة إضافة/تعديل سريعة بعجلة وقت =====
             if (showSheet && editing != null) {
