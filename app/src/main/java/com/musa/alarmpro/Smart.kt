@@ -386,22 +386,13 @@ object SleepAssistant {
                 "غفوة كل صحوة تقريبًا: قدّم نومك نصف ساعة أسبوعًا"
             else -> null
         }
-        val day = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
-        val lines = listOf(
-            "صباحك أسطوري يا موسى، يومك يبدأ بخطوة",
-            "صحيت، وهذا نصف الإنجاز. الباقي عليك",
-            "الفجر شاهد، واليوم فرصتك",
-            "سلسلة جديدة أو تكملة سلسلة؟ أنت تقرر",
-            "قم بهدوء، وخل أول ساعة لك",
-            "يوم جديد بلا غفوة يقرّب رفيقك من النمو",
-            "ابتسم قبل الجوال، وابدأ بأذكارك"
-        )
+        val morningLine = companionSpeech(ctx)
         return SleepAdvice(
             headline = "نام ${fmtTime(bedH, bedM)} واصحَ ${fmtTime(wakeCal.get(Calendar.HOUR_OF_DAY), wakeCal.get(Calendar.MINUTE))}",
             reason = reason, bedHour = bedH, bedMinute = bedM, cycles = cycles,
             wakeText = fmtTime(wakeCal.get(Calendar.HOUR_OF_DAY), wakeCal.get(Calendar.MINUTE)),
             warning = warning,
-            morningLine = lines[(day + streak) % lines.size]
+            morningLine = morningLine
         )
     }
 }

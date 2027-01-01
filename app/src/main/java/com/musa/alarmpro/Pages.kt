@@ -794,24 +794,137 @@ fun CompanionPlant(palette: Palette, points: Int, animationsOn: Boolean, modifie
 }
 
 
-/** كلام الرفيق حسب الوقت والتقدم والمنبه القادم — يتغير كل ما تقدم موسى. */
+/**
+ * كلام الرفيق والمساعد: عبارة صباحية قوية تُختار أول فتح في الصباح وتبقى
+ * ثابتة بقية الصباح، وتتغير كل يوم دون تكرار قريب. المجموعة تتأثر بالوقت
+ * والسلسلة والصحوات وقرب مرحلة الرفيق التالية.
+ */
 fun companionSpeech(ctx: Context): String {
     val pts = Store.int(ctx, "companion_points", 0)
     val streak = Store.int(ctx, "wake_streak", 0)
+    val total = Store.int(ctx, "wake_total", 0)
+    val clean = Store.int(ctx, "no_snooze_wakes", 0)
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val next = Scheduler.nextAlarm(ctx)
     val nextAt = listOf(3, 10, 20, 35, 60).firstOrNull { pts < it }
-    return when {
-        streak >= 7 -> "سلسلة $streak أيام! أنا فخور فيك يا بطل"
-        nextAt != null && nextAt - pts <= 3 -> "باقي ${nextAt - pts} نقاط وأكبر مرحلة جديدة، شد حيلك"
-        hour in 4..6 -> "الفجر وقت الأبطال، أنا صاحي معك"
-        hour in 7..11 -> "صباح النشاط يا موسى، يومك بيكون أسطوري"
-        hour in 12..16 -> "خذ قيلولة قصيرة لو تعبت، وأنا أوقّظك"
-        hour in 17..20 -> "مساء الخير، جهّز منبه بكرة من الحين"
-        hour >= 21 || hour < 4 -> "وقت النوم يقرب، نام بدري وأنا أحرس منبهك"
-        next != null -> "منبهك القادم ${next.first.timeText()}، أنا جاهز"
-        else -> "حط منبهك وخلّ الباقي عليّ"
+    val left = if (nextAt == null) 0 else nextAt - pts
+    val leftText = when (left) { 1 -> "نقطة واحدة"; 2 -> "نقطتان"; else -> "$left نقاط" }
+
+    val dawn = listOf(
+        "قبل أن تستيقظ المدينة، أنت أخذت أول خطوة منها. لا تترك هذا السبق يبرد.",
+        "الفجر لا يكافئ من سمعه فقط، بل من قام له. وأنت قمت؛ أكمل اليوم بنفس الحسم.",
+        "الظلام انسحب خطوة، وأنت تقدمت خطوة. حافظ على هذا الفرق حتى آخر اليوم.",
+        "هذه الساعة لا تمنح وعودًا، تمنح بداية نظيفة. اكتب أول سطر فيها بيدك.",
+        "من يسبق الضجيج يملك صوته. رتّب يومك الآن قبل أن يرتبه لك الآخرون.",
+        "الناس نائمة والأهداف صاحية؛ اختر هدفًا واحدًا واجعل أول ساعة تخدمه.",
+        "لا تنتظر حماسًا يوقظك، أنت أثبتّ أن القرار يسبق الشعور.",
+        "البداية المبكرة ليست وقتًا إضافيًا فقط، هي مساحة تتنفس فيها خططك."
+    )
+    val morning = listOf(
+        "اليوم لن يتحسن وحده، لكنه ينتظر أول قرار صحيح منك. ابدأ بالأهم لا بالأسهل.",
+        "أمس انتهى بكل ما فيه؛ اليوم صفحة لم تُكتب بعد، فلا تنسخ عليها أعذار الأمس.",
+        "طاقتك هذا الصباح رأس مالك. لا تصرفها كلها على أول إزعاج يعبر طريقك.",
+        "الانضباط لا يصرخ، يهمس كل صباح: مرة أخرى. وأنت تسمعه وتمضي.",
+        "لا تحتاج يومًا مثاليًا، تحتاج بداية صادقة وخطوة لا تؤجلها.",
+        "اجعل أول إنجاز صغيرًا وواضحًا؛ العقل الذي يرى تقدمًا يطلب المزيد.",
+        "الوقت الذي تملكه الآن لن يعود بصيغة أخرى. عامله كأنه موعد لا يقبل التأجيل.",
+        "قوتك ليست أنك لا تتعب، بل أنك تعرف متى تنهض رغم التعب.",
+        "رتب أولوياتك قبل أن تفتح باب المشتتات؛ من يبدأ مشتتًا يطارد يومه كله.",
+        "هذا الصباح فرصة لتصحيح مسار، لا لإعادة جلد الذات. خطوة واحدة تكفي لتبدأ."
+    )
+    val streakLines = listOf(
+        "سلسلتك وصلت إلى $streak، وهذا لم يعد حماس يوم واحد؛ هذا نظام يبنيك.",
+        "كل صباح في سلسلتك شاهد أن وعدك لنفسك صار له وزن. لا تكسر الشهادة اليوم.",
+        "أنت لا تحافظ على رقم، أنت تحافظ على صورة جديدة لنفسك. أكملها.",
+        "التكرار الذي تصنعه الآن سيصبح سهولة لاحقًا. لا تستهن بثقل الاستمرار.",
+        "حين يصبح النهوض عادة، تتفرغ إرادتك لأهداف أكبر. هذا ما تفعله سلسلتك.",
+        "لا تجعل تعب ليلة واحدة يهزم ما بنته أيام كاملة؛ امضِ بالحد الأدنى ولا تتوقف."
+    )
+    val nearStage = listOf(
+        "رفيقك على بُعد $leftText عن مرحلة جديدة؛ صحوة نظيفة واحدة قد تغيّر شكله وحكايتك معه.",
+        "بينك وبين نموّ رفيقك $leftText فقط. لا تترك خط النهاية لقرار مؤجل.",
+        "المرحلة التالية قريبة بما يكفي لتُرى، وبعيدة بما يكفي لتُستحق. اقترب اليوم.",
+        "كل نقطة جمعتها كانت صباحًا انتصرت فيه على التردد؛ أكمل آخر $leftText بنفس الطريقة.",
+        "رفيقك يكبر حين تثبت، لا حين تتمنى. باقي $leftText لتثبتها من جديد.",
+        "لا تجعل القرب من الهدف سببًا للتراخي؛ آخر الخطوات هي التي تصنع الفرق."
+    )
+    val wakes = listOf(
+        "سجلّك يقول إنك نهضت $total من المرات؛ هذا ليس رقمًا، هذا دليل أنك تستطيع حين تقرر.",
+        "صحواتك المسجلة $total، وكل واحدة منها رفض صغير للاستسلام. زدها واحدة اليوم.",
+        "من جمع $total من الصحوات لا يبدأ من الصفر، بل يبني فوق أرض صلبة.",
+        "انظر إلى ما أنجزته لا إلى ما ينقصك: $total من الصحوات تقف خلفك وتدفعك.",
+        "الخبرة التي صنعتها في $total من الصحوات أثقل من مزاج هذا الصباح. ثق بها.",
+        "أنت تعرف الطريق لأنك مشيته $total من المرات؛ لا تتظاهر أن البداية غريبة عليك."
+    )
+    val cleanLines = listOf(
+        "عندك $clean من الصحوات دون غفوة؛ هذا إيقاع لا يصنعه الحظ، بل قرار يتكرر.",
+        "الصحوات النظيفة عندك $clean. اجعل هذا الصباح امتدادًا لها لا استثناءً منها.",
+        "كل صحوة بلا غفوة تقصّر المسافة بين نيتك وفعلك، وقد قطعت منها $clean.",
+        "أنت جرّبت شعور النهوض من أول مرة $clean من المرات؛ لا تتنازل عنه بسهولة."
+    )
+    val fresh = listOf(
+        "لا تنتظر نسخة أقوى منك لتأتي وتنقذك؛ النسخة التي نهضت الآن هي البداية.",
+        "أول صباح منضبط قد يبدو صغيرًا، لكنه الباب الذي تدخل منه كل العادات الكبيرة.",
+        "لا تحتاج أن تغيّر حياتك اليوم، يكفي أن لا تخون أول قرار اتخذته فيها.",
+        "البدايات لا تطلب الكمال، تطلب حضورك. وقد حضرت؛ فلا تغادر قبل أول خطوة.",
+        "اجعل هذا الصباح مرجعك حين تتردد غدًا: لقد فعلتها مرة، وتستطيع فعلها ثانية."
+    )
+    val dayLines = listOf(
+        "النهار لم ينتهِ بعد، وما زال فيه متسع لخطوة تصحح اتجاهه.",
+        "لا تقس يومك بما فات منه، قسه بما تستطيع إنقاذه في ساعاته الباقية.",
+        "توقف قصير لترتيب الأولويات خير من اندفاع طويل في الاتجاه الخطأ.",
+        "إن ثقل اليوم عليك، صغّر المهمة ولا تلغها؛ التقدم البطيء ما زال تقدمًا."
+    )
+    val evening = listOf(
+        "المساء وقت إغلاق الحسابات بهدوء: ما تمّ يُحمد، وما تأخر يُجدول، ولا شيء يُحمل إلى السرير.",
+        "جهّز صباحك قبل أن تنام؛ القرارات الصغيرة الليلة تخفف معركة الغد.",
+        "لا تجعل آخر ساعة في يومك أسيرة أول إزعاج فيه. اختمه بما ينفعك.",
+        "النوم الجيد ليس هروبًا من اليوم، بل استعداد محترم لليوم التالي."
+    )
+    val night = listOf(
+        "الليل للراحة لا لمحاكمة النفس؛ ضع الغد في مكانه ونم بذهن أخف.",
+        "أطفئ ضجيج اليوم قبل أن تطفئ النور، واترك لعقلك فرصة أن يهدأ.",
+        "من يحترم موعد نومه يحترم موعد نهوضه؛ الاثنان وعد واحد.",
+        "لا تسهر لتثبت أنك متعب أكثر؛ نم لتثبت غدًا أنك قادر أكثر."
+    )
+
+    val (poolName, pool) = when {
+        hour in 4..11 && nextAt != null && left in 1..3 -> "near" to nearStage
+        hour in 4..11 && streak >= 3 -> "streak" to streakLines
+        hour in 4..11 && clean >= 3 -> "clean" to cleanLines
+        hour in 4..11 && total >= 5 -> "wakes" to wakes
+        hour in 4..6 -> "dawn" to dawn
+        hour in 7..11 && total == 0 -> "fresh" to fresh
+        hour in 7..11 -> "morning" to morning
+        hour in 12..16 -> "day" to dayLines
+        hour in 17..20 -> "evening" to evening
+        else -> "night" to night
     }
+
+    val cal = Calendar.getInstance()
+    val epochDay = cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
+    val morningNow = hour in 4..11
+    if (morningNow) {
+        val savedDay = Store.str(ctx, "morning_phrase_day")
+        val saved = Store.str(ctx, "morning_phrase_text")
+        if (savedDay == epochDay.toString() && saved.isNotEmpty()) return saved
+    }
+
+    // تاريخ العبارات يمنع تكرار القريبة منها، والبذرة تتغير باليوم والتقدم.
+    val history = Store.str(ctx, "companion_phrase_history")
+        .split(",").filter { it.isNotBlank() }
+    val recent = history.takeLast(14).toSet()
+    val candidates = pool.indices.filter { "$poolName:$it" !in recent }
+        .ifEmpty { pool.indices.toList() }
+    val seed = epochDay * 31L + pts * 17L + streak * 13L + total * 7L + hour
+    val idx = candidates[kotlin.math.abs((seed % candidates.size).toInt())]
+    val phrase = pool[idx]
+    val newHistory = (history + "$poolName:$idx").takeLast(24).joinToString(",")
+    Store.setStr(ctx, "companion_phrase_history", newHistory)
+    if (morningNow) {
+        Store.setStr(ctx, "morning_phrase_day", epochDay.toString())
+        Store.setStr(ctx, "morning_phrase_text", phrase)
+    }
+    return phrase
 }
 
 /**
@@ -1955,6 +2068,18 @@ private fun ToolsCompanion(palette: Palette, mode: CompanionMode, animationsOn: 
                 }
             }
             if (sleep) {
+                // فقاعة من أنفه تكبر وتصغر مع إيقاع تنفسه نفسه
+                Canvas(Modifier.fillMaxSize()) {
+                    val w = size.width; val h = size.height
+                    val breath01 = if (animationsOn) (sin(phase * 2.0f) + 1f) / 2f else 0.55f
+                    val radius = w * (0.030f + breath01 * 0.045f)
+                    val center = Offset(w * 0.49f, h * 0.34f - breath01 * h * 0.035f)
+                    drawCircle(Color.White.copy(alpha = 0.16f + breath01 * 0.10f), radius, center)
+                    drawCircle(palette.accent.copy(alpha = 0.75f), radius, center,
+                        style = Stroke(w * 0.012f))
+                    drawCircle(Color.White.copy(alpha = 0.85f), radius * 0.22f,
+                        Offset(center.x - radius * 0.34f, center.y - radius * 0.36f))
+                }
                 val z = if (animationsOn) (phase % 2.4f) / 2.4f else 0.4f
                 Text("Z", style = MaterialTheme.typography.headlineMedium, color = palette.accent,
                     modifier = Modifier.align(Alignment.TopStart)
