@@ -2,555 +2,795 @@ package com.musa.alarmpro
 
 import android.Manifest
 import android.app.NotificationManager
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.Gravity
-import android.widget.Button
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** الواجهة الرئيسية: ساعة حية، منبهات، أدوات، مظاهر، رفيق وإنجازات، فحص موثوقية. */
-class MainActivity : AppCompatActivity() {
-    private lateinit var ui: Ui
-    private lateinit var theme: AlarmTheme
-    private val handler = Handler(Looper.getMainLooper())
-    private var clockTv: TextView? = null
-    private var countdownTv: TextView? = null
-    private var searchQuery = ""
-    private var timerEndAt = 0L
-    private var timerTv: TextView? = null
-    private var stopwatchStart = 0L
-    private var stopwatchAccum = 0L
-    private var stopwatchRunning = false
-    private var stopwatchTv: TextView? = null
-
-    private val ticker = object : Runnable {
-        override fun run() {
-            try { updateClock() } catch (_: Exception) {}
-            handler.postDelayed(this, 1000)
-        }
-    }
-
+/**
+ * صفحة المنبهات بـJetpack Compose (إعادة بناء من الصفر).
+ * بقية الصفحات (النوم/رفيقي/الإعدادات) تفتح الشاشات الحالية مؤقتًا حتى اعتماد التصميم.
+ */
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         handleShortcut(intent)
-        build()
+        setContent { AlarmsRoot() }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShortcut(intent)
-        build()
     }
-    override fun onResume() {
-        super.onResume()
-        build()
-        handler.removeCallbacks(ticker); handler.post(ticker)
-    }
-    override fun onPause() {
-        handler.removeCallbacks(ticker)
-        super.onPause()
-    }
-
     private fun handleShortcut(intent: Intent?) {
         when (intent?.action) {
             "com.musa.alarmpro.NEW_ALARM" ->
                 startActivity(Intent(this, EditorActivity::class.java))
-            "com.musa.alarmpro.NAP20" -> quickNap(20)
+            "com.musa.alarmpro.NAP20" -> {
+                val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, 20) }
+                val nap = AlarmItem(
+                    id = System.currentTimeMillis(),
+                    hour = cal.get(Calendar.HOUR_OF_DAY), minute = cal.get(Calendar.MINUTE),
+                    label = "قيلولة 20 دقيقة", icon = "😴", daysMask = 0,
+                    task = TaskType.NONE, torch = TorchMode.PULSE, melody = Melody.SUNRISE
+                )
+                Store.upsert(this, nap); Scheduler.schedule(this, nap)
+            }
         }
     }
+}
 
-    private fun chipsRow(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit): HorizontalScrollView {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        options.forEachIndexed { i, (label, sel) -> row.addView(ui.chip(label, sel) { onPick(i) }) }
-        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+private data class NavItem(val label: String, val icon: ImageVector)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun AlarmsRoot() {
+    val ctx = LocalContext.current
+    val theme = remember { Themes.byId(Store.themeId(ctx)) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { nowMs = System.currentTimeMillis(); delay(1000) }
+    }
+    val phase = DayPhase.now(Calendar.getInstance().apply { timeInMillis = nowMs }
+        .get(Calendar.HOUR_OF_DAY))
+    val palette = rememberPalette(theme, phase)
+    val animationsOn = remember { Store.bool(ctx, "animations", true) }
+
+    var alarms by remember { mutableStateOf(Store.loadAlarms(ctx)) }
+    fun reload() { alarms = Store.loadAlarms(ctx) }
+    // تحديث عند العودة من المحرر/الصفحات القديمة
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) reload()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    private fun build() {
-        theme = Themes.byId(Store.themeId(this))
-        val custom = Store.customAccent(this)
-        if (custom != 0) theme = theme.copy(accent = custom)
-        ui = Ui(this, theme)
-        val root = FrameLayout(this)
-        root.addView(AnimatedBackgroundView(this).apply {
-            theme = this@MainActivity.theme
-            style = Store.bgStyle(this@MainActivity)
-            animationsOn = Store.bool(this@MainActivity, "animations", true)
-            density = Store.int(this@MainActivity, "density", 60)
-        }, FrameLayout.LayoutParams(-1, -1))
-        val scroll = ScrollView(this)
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(16f), 0, ui.dp(50f))
-        }
-        var delay = 0L
-        fun add(view: android.view.View) { col.addView(view); ui.animateIn(view, delay); delay += 60 }
-
-        // ===== الترويسة والساعة =====
-        val head = ui.card()
-        head.addView(ui.title("⏰ منبّه موسى الأسطوري", 27f).apply { gravity = Gravity.CENTER })
-        head.addView(ui.sub("منبه مخصص بالكامل • كشاف • مهام • عجلة حظ • رفيق ينمو معك").apply {
-            gravity = Gravity.CENTER
-        })
-        val clockStyle = Store.clockStyle(this)
-        if (clockStyle == ClockStyle.ANALOG || clockStyle == ClockStyle.BOTH) {
-            head.addView(AnalogClockView(this).apply {
-                theme = this@MainActivity.theme
-                animationsOn = Store.bool(this@MainActivity, "animations", true)
-                layoutParams = LinearLayout.LayoutParams(ui.dp(230f), ui.dp(230f)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL; setMargins(0, ui.dp(10f), 0, ui.dp(4f))
-                }
-            })
-        }
-        clockTv = ui.title("", 52f).apply { gravity = Gravity.CENTER }
-        head.addView(clockTv)
-        countdownTv = ui.sub("", 17f).apply { gravity = Gravity.CENTER; setTextColor(theme.accent2) }
-        head.addView(countdownTv)
-        add(head)
-
-        // ===== الرفيق والمستوى =====
-        val (emoji, stage) = Unlocks.companionStage(this)
-        val companion = ui.card()
-        companion.addView(ui.title("$emoji رفيقك: $stage", 22f))
-        companion.addView(ui.sub(
-            "مستوى ${Unlocks.level(this)} • نقاط النمو ${Store.int(this, "companion_points", 0)} • " +
-                "سلسلة ${Store.int(this, "wake_streak", 0)} يوم 🔥 • صحوات ${Store.int(this, "wake_total", 0)} • " +
-                "بدون غفوة ${Store.int(this, "no_snooze_wakes", 0)} • غفوات ${Store.int(this, "snooze_total", 0)}"
-        ))
-        companion.addView(ui.sub("اصحَ بدون غفوة لينمو رفيقك، والغفوات تذبله. الإنجازات تفتح ثيمات وأصواتًا 🔒"))
-        add(companion)
-
-        // ===== المنبهات =====
-        col.addView(ui.section("⏰ منبهاتي"))
-        val search = EditText(this).apply {
-            hint = "🔍 ابحث في المنبهات…"; setText(searchQuery); setTextColor(theme.text)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(ui.dp(14f), ui.dp(4f), ui.dp(14f), ui.dp(4f))
-            }
-            addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) {
-                    val q = s?.toString() ?: ""
-                    if (q != searchQuery) { searchQuery = q; build() }
-                }
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            })
-        }
-        col.addView(search)
-        val alarms = Store.loadAlarms(this)
-            .filter { searchQuery.isBlank() || it.label.contains(searchQuery, true) }
-            .sortedWith(compareBy({ it.hour }, { it.minute }))
-        if (alarms.isEmpty()) {
-            val empty = ui.card()
-            empty.addView(ui.title("لا منبهات بعد 😴", 19f))
-            empty.addView(ui.sub("اضغط «منبه جديد» أو اختر قالبًا جاهزًا تحت."))
-            add(empty)
-        }
-        alarms.forEach { alarm ->
-            val card = ui.card()
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            }
-            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(ui.title("${alarm.icon} ${alarm.timeText()}", 30f))
-            texts.addView(ui.sub("${alarm.label} • ${alarm.daysText()}"))
-            val extras = mutableListOf<String>()
-            if (alarm.wheel) extras.add("🎡 عجلة حظ")
-            else if (alarm.task != TaskType.NONE) extras.add("${alarm.task.icon} ${alarm.task.label}")
-            if (alarm.torch != TorchMode.OFF) extras.add("🔦 كشاف")
-            if (alarm.wakeCheckMin > 0) extras.add("👀 تأكيد صحوة")
-            if (alarm.enabled && alarm.nextTrigger() > 0)
-                extras.add("يرن بعد ${formatRemaining(alarm.nextTrigger() - System.currentTimeMillis())}")
-            if (extras.isNotEmpty()) texts.addView(ui.sub(extras.joinToString(" • "), 13f))
-            row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(android.widget.Switch(this).apply {
-                isChecked = alarm.enabled
-                setOnCheckedChangeListener { _, v ->
-                    alarm.enabled = v
-                    if (v) alarm.snoozeUsed = 0
-                    Store.upsert(this@MainActivity, alarm)
-                    Scheduler.schedule(this@MainActivity, alarm)
-                    Effects.buzz(this@MainActivity, 30)
-                    build()
-                }
-            })
-            card.addView(row)
-            val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            btnRow.addView(ui.button("✏️ تعديل") {
-                startActivity(Intent(this, EditorActivity::class.java).putExtra("alarm_id", alarm.id))
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-            btnRow.addView(ui.button("📋 نسخ") {
-                val copy = alarm.copy(id = System.currentTimeMillis(), label = alarm.label + " (نسخة)")
-                Store.upsert(this, copy); Scheduler.schedule(this, copy); build()
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-            btnRow.addView(ui.button("🗑️ حذف") {
-                Scheduler.cancel(this, alarm); Store.delete(this, alarm.id); build()
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-            card.addView(btnRow)
-            card.setOnClickListener {
-                startActivity(Intent(this, EditorActivity::class.java).putExtra("alarm_id", alarm.id))
-            }
-            add(card)
-        }
-        val addCard = ui.card()
-        addCard.addView(ui.button("➕ منبه جديد", true) {
-            startActivity(Intent(this, EditorActivity::class.java))
-        })
-        addCard.addView(ui.sub("قوالب جاهزة:"))
-        addCard.addView(chipsRow(listOf(
-            "🕌 فجر 4:45", "🏫 مدرسة 6:30", "💪 رياضة 5:30", "💊 دواء 9:00", "🌙 نوم 23:00"
-        ).map { it to false }) { i ->
-            val (h, m, label, icon) = when (i) {
-                0 -> listOf(4, 45, "صلاة الفجر", "🕌")
-                1 -> listOf(6, 30, "المدرسة", "🏫")
-                2 -> listOf(5, 30, "رياضة الصباح", "💪")
-                3 -> listOf(9, 0, "الدواء", "💊")
-                else -> listOf(23, 0, "وقت النوم", "🌙")
-            }
-            startActivity(Intent(this, EditorActivity::class.java)
-                .putExtra("hour", h as Int).putExtra("minute", m as Int)
-                .putExtra("label", label as String).putExtra("icon", icon as String))
-        })
-        add(addCard)
-
-        // ===== قيلولة ومؤقت وساعة إيقاف =====
-        col.addView(ui.section("⚡ أدوات سريعة"))
-        val tools = ui.card()
-        tools.addView(ui.title("😴 قيلولة سريعة"))
-        tools.addView(chipsRow(listOf("10 دقائق", "20 دقيقة", "30 دقيقة", "45 دقيقة", "90 دقيقة")
-            .map { it to false }) { i -> quickNap(listOf(10, 20, 30, 45, 90)[i]) })
-        tools.addView(ui.title("⏲️ مؤقّت"))
-        timerTv = ui.title("00:00", 34f).apply { gravity = Gravity.CENTER }
-        tools.addView(timerTv)
-        tools.addView(chipsRow(listOf("1د", "5د", "10د", "25د 🍅", "إيقاف").map { it to false }) { i ->
-            if (i == 4) { timerEndAt = 0; timerTv?.text = "00:00" }
-            else {
-                timerEndAt = System.currentTimeMillis() + listOf(1, 5, 10, 25)[i] * 60000L
-                Toast.makeText(this, "بدأ المؤقّت ⏲️", Toast.LENGTH_SHORT).show()
-            }
-        })
-        tools.addView(ui.title("⏱️ ساعة إيقاف"))
-        stopwatchTv = ui.title("00:00.0", 34f).apply { gravity = Gravity.CENTER }
-        tools.addView(stopwatchTv)
-        val swRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        swRow.addView(ui.button(if (stopwatchRunning) "⏸️ إيقاف مؤقت" else "▶️ بدء") {
-            if (stopwatchRunning) {
-                stopwatchAccum += SystemClock.elapsedRealtime() - stopwatchStart
-                stopwatchRunning = false
-            } else {
-                stopwatchStart = SystemClock.elapsedRealtime(); stopwatchRunning = true
-            }
-            build()
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-        swRow.addView(ui.button("↺ تصفير") {
-            stopwatchRunning = false; stopwatchAccum = 0; stopwatchTv?.text = "00:00.0"
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-        tools.addView(swRow)
-        add(tools)
-
-        // ===== حاسبة النوم ووضع النوم =====
-        val sleep = ui.card()
-        sleep.addView(ui.title("🌙 حاسبة دورات النوم"))
-        sleep.addView(ui.sub("إذا نمت الحين، أفضل أوقات الصحيان (دورات 90 دقيقة):"))
-        val now = Calendar.getInstance()
-        val cycles = (1..6).joinToString("\n") { c ->
-            val t = (now.clone() as Calendar).apply { add(Calendar.MINUTE, 14 + c * 90) }
-            val fmt = SimpleDateFormat("h:mm a", Locale("ar"))
-            "• ${fmt.format(t.time)}  (${c} دورات • ${"%.1f".format(c * 1.5)} ساعة)"
-        }
-        sleep.addView(ui.sub(cycles, 16f))
-        sleep.addView(ui.title("🎧 أصوات النوم المولّدة"))
-        sleep.addView(chipsRow(listOf("🌧️ مطر", "🌊 بحر", "⏹️ إيقاف").map { it to false }) { i ->
-            when (i) {
-                0 -> { Effects.startSleepSound(this, "rain", Store.int(this, "sleep_minutes", 30))
-                    Toast.makeText(this, "🌧️ مطر لمدة ${Store.int(this, "sleep_minutes", 30)} دقيقة", Toast.LENGTH_SHORT).show() }
-                1 -> { Effects.startSleepSound(this, "sea", Store.int(this, "sleep_minutes", 30))
-                    Toast.makeText(this, "🌊 بحر لمدة ${Store.int(this, "sleep_minutes", 30)} دقيقة", Toast.LENGTH_SHORT).show() }
-                else -> Effects.stopSleepSound()
-            }
-        })
-        sleep.addView(ui.sliderRow("إطفاء صوت النوم بعد", "${Store.int(this, "sleep_minutes", 30)} دقيقة",
-            Store.int(this, "sleep_minutes", 30), 120) { v ->
-            Store.setInt(this, "sleep_minutes", v.coerceAtLeast(5)); build()
-        })
-        sleep.addView(ui.switchRow("تذكير بموعد النوم", "إشعار لطيف قبل نومك",
-            Store.bool(this, "bedtime_on", false)) { v ->
-            Store.setBool(this, "bedtime_on", v); Scheduler.scheduleBedtime(this)
-        })
-        sleep.addView(ui.button("🕚 موعد النوم: ${Store.int(this, "bedtime_hour", 23)}:${String.format("%02d", Store.int(this, "bedtime_min", 0))}") {
-            android.app.TimePickerDialog(this, { _, h, m ->
-                Store.setInt(this, "bedtime_hour", h); Store.setInt(this, "bedtime_min", m)
-                Scheduler.scheduleBedtime(this); build()
-            }, Store.int(this, "bedtime_hour", 23), Store.int(this, "bedtime_min", 0), false).show()
-        })
-        val nightMsg = EditText(this).apply {
-            setText(Store.str(this@MainActivity, "night_message"))
-            hint = "💌 رسالة منك الليلة تطلع لك بعد الإيقاف…"
-            setTextColor(theme.text)
-        }
-        sleep.addView(nightMsg)
-        sleep.addView(ui.button("💾 حفظ رسالة الليل") {
-            Store.setStr(this, "night_message", nightMsg.text.toString())
-            Toast.makeText(this, "محفوظة، بتشوفها الصباح 💌", Toast.LENGTH_SHORT).show()
-        })
-        sleep.addView(ui.switchRow("أذكار الصباح بعد الإيقاف", "قائمة قصيرة بعدّاد",
-            Store.bool(this, "azkar_on", true)) { v -> Store.setBool(this, "azkar_on", v) })
-        sleep.addView(ui.switchRow("لا إزعاج إلا المنبه", "أثناء الرنين تُكتم بقية الإشعارات (يحتاج إذن)",
-            Store.bool(this, "dnd_alarm", false)) { v ->
-            Store.setBool(this, "dnd_alarm", v)
-            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            if (v && !nm.isNotificationPolicyAccessGranted) {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            }
-        })
-        add(sleep)
-
-        // ===== المظهر =====
-        col.addView(ui.section("🎨 المظهر"))
-        val look = ui.card()
-        look.addView(ui.title("الثيمات (بعضها يُفتح بالإنجازات 🔒)"))
-        look.addView(chipsRow(Themes.all.map { t ->
-            val locked = !Unlocks.themeUnlocked(this, t.id)
-            (if (locked) "🔒 ${t.name}" else t.name) to (Store.themeId(this) == t.id)
-        }) { i ->
-            val t = Themes.all[i]
-            if (!Unlocks.themeUnlocked(this, t.id)) {
-                Toast.makeText(this, "🔒 يفتح عند: ${Unlocks.themeReq[t.id]?.label}", Toast.LENGTH_LONG).show()
-            } else { Store.setTheme(this, t.id); build() }
-        })
-        look.addView(ui.sub("لون مخصص للتمييز:"))
-        look.addView(chipsRow(listOf(
-            "افتراضي" to (Store.customAccent(this) == 0),
-            "بنفسجي" to false, "سماوي" to false, "وردي" to false,
-            "ذهبي" to false, "أخضر" to false, "برتقالي" to false
-        )) { i ->
-            val colors = listOf(0, "#7C4DFF", "#00B4D8", "#FF2E97", "#FFC400", "#00C853", "#FF6D00")
-            Store.setCustomAccent(this, if (i == 0) 0 else Color.parseColor(colors[i] as String))
-            build()
-        })
-        look.addView(ui.sub("الخلفية المتحركة:"))
-        look.addView(chipsRow(BgStyle.values().map { it.label to (Store.bgStyle(this) == it) }) { i ->
-            Store.setBg(this, BgStyle.values()[i]); build()
-        })
-        look.addView(ui.sub("شكل الساعة:"))
-        look.addView(chipsRow(ClockStyle.values().map { it.label to (Store.clockStyle(this) == it) }) { i ->
-            Store.setClock(this, ClockStyle.values()[i]); build()
-        })
-        look.addView(ui.switchRow("الأنميشن", "حركات الدخول والنبض والخلفيات",
-            Store.bool(this, "animations", true)) { v -> Store.setBool(this, "animations", v); build() })
-        look.addView(ui.sliderRow("كثافة الجسيمات", "${Store.int(this, "density", 60)}",
-            Store.int(this, "density", 60), 140) { v ->
-            Store.setInt(this, "density", v.coerceAtLeast(10)); build()
-        })
-        add(look)
-
-        // ===== فحص المنبه =====
-        col.addView(ui.section("🩺 فحص المنبه"))
-        add(healthCard())
-
-        // ===== نسخ احتياطي وآخر عطل =====
-        val backup = ui.card()
-        backup.addView(ui.title("💾 نسخ احتياطي"))
-        backup.addView(ui.button("📤 تصدير المنبهات JSON (نسخ للحافظة)") {
-            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("MusaAlarmPro", Store.exportJson(this)))
-            Toast.makeText(this, "نُسخ JSON للحافظة ✅", Toast.LENGTH_LONG).show()
-        })
-        val importInput = EditText(this).apply {
-            hint = "الصق JSON هنا للاستيراد…"; setTextColor(theme.text); minLines = 2
-        }
-        backup.addView(importInput)
-        backup.addView(ui.button("📥 استيراد من النص الملصوق") {
-            try {
-                val n = Store.importJson(this, importInput.text.toString())
-                Scheduler.rescheduleAll(this)
-                Toast.makeText(this, "استُورد $n منبه ✅", Toast.LENGTH_LONG).show()
-                build()
-            } catch (e: Exception) {
-                Toast.makeText(this, "JSON غير صالح ❌", Toast.LENGTH_LONG).show()
-            }
-        })
-        val lastErr = Stability.last(this)
-        if (lastErr.isNotEmpty()) {
-            backup.addView(ui.sub("⚠️ آخر خطأ مسجل: $lastErr"))
-            backup.addView(ui.button("مسح سجل الخطأ") { Stability.clear(this); build() })
-        }
-        backup.addView(ui.sub("منبّه موسى الأسطوري v1.0 • تطبيق مستقل، مو تطبيق نظام 👑"))
-        add(backup)
-
-        scroll.addView(col)
-        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
-        updateClock()
+    var search by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<AlarmItem?>(null) }
+    var showSheet by remember { mutableStateOf(false) }
+    var showOnboarding by remember {
+        mutableStateOf(!Store.bool(ctx, "onboarding_done", false))
     }
 
-    private fun healthCard(): LinearLayout {
-        val card = ui.card()
-        fun row(ok: Boolean, label: String, fixLabel: String, fix: () -> Unit) {
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, ui.dp(5f), 0, ui.dp(5f))
+    AlarmComposeTheme(palette) {
+        Box(Modifier.fillMaxSize()) {
+            SkyBackground(palette, animationsOn)
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                // ===== ترويسة خفيفة =====
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("منبّه موسى", style = MaterialTheme.typography.headlineMedium,
+                            color = palette.onSky)
+                        Text(
+                            SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date(nowMs)) +
+                                " • ${phase.label}",
+                            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
+                        )
+                    }
+                    IconButton(onClick = { showSearch = !showSearch; if (!showSearch) search = "" }) {
+                        Icon(Icons.Filled.Search, "بحث", tint = palette.onSky)
+                    }
+                }
+                AnimatedVisibility(showSearch, enter = fadeIn() + slideInVertically(),
+                    exit = fadeOut()) {
+                    OutlinedTextField(
+                        value = search, onValueChange = { search = it },
+                        placeholder = { Text("ابحث في المنبهات…") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = palette.onSky, unfocusedTextColor = palette.onSky,
+                            focusedBorderColor = palette.accent, unfocusedBorderColor = palette.cardBorder,
+                            focusedContainerColor = palette.card, unfocusedContainerColor = palette.card
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                    )
+                }
+
+                val next = Scheduler.nextAlarm(ctx)
+                val visible = alarms
+                    .filter { search.isBlank() || it.label.contains(search, true) }
+                    .sortedWith(compareBy({ it.hour }, { it.minute }))
+
+                LazyColumn(
+                    Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // ===== المنبه القادم: خط كبير وعدّ تنازلي حي =====
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (next != null) {
+                                Text("المنبه القادم • ${next.first.label}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.onSkyMuted)
+                                Text(fmtTime(next.first.hour, next.first.minute),
+                                    style = MaterialTheme.typography.displayLarge,
+                                    color = palette.onSky)
+                                Text(fmtRemaining(next.second - nowMs),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.accent)
+                            } else {
+                                Text("لا منبه قادم", style = MaterialTheme.typography.headlineLarge,
+                                    color = palette.onSky)
+                                Text("أضف منبهًا وابدأ الأسطورة",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.onSkyMuted)
+                            }
+                        }
+                    }
+                    // ===== رفيق مضغوط (من الخطة الأولى) =====
+                    item { CompanionStrip(palette) }
+                    // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
+                    item {
+                        Column {
+                            Text("قوالب جاهزة", style = MaterialTheme.typography.labelLarge,
+                                color = palette.onSkyMuted)
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val templates = listOf(
+                                    Triple(4, 45, "صلاة الفجر"), Triple(6, 30, "المدرسة"),
+                                    Triple(5, 30, "رياضة الصباح"), Triple(9, 0, "الدواء"),
+                                    Triple(23, 0, "وقت النوم")
+                                )
+                                templates.forEach { (h, m, label) ->
+                                    TemplateChip(palette, "$label ${fmtTime(h, m)}") {
+                                        editing = AlarmItem(hour = h, minute = m, label = label)
+                                        showSheet = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (visible.isEmpty()) {
+                        item {
+                            Text(
+                                if (search.isBlank()) "لا منبهات بعد — اضغط + لإضافة أول منبه"
+                                else "لا نتائج عن «$search»",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = palette.onSkyMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)
+                            )
+                        }
+                    }
+                    items(visible, key = { it.id }) { alarm ->
+                        AlarmCard(palette, alarm,
+                            onToggle = { v ->
+                                alarm.enabled = v
+                                if (v) alarm.snoozeUsed = 0
+                                Store.upsert(ctx, alarm)
+                                Scheduler.schedule(ctx, alarm)
+                                Effects.buzz(ctx, 30)
+                                reload()
+                            },
+                            onClick = { editing = alarm.copy(); showSheet = true },
+                            onCopy = {
+                                val copy = alarm.copy(
+                                    id = System.currentTimeMillis(),
+                                    label = alarm.label + " (نسخة)")
+                                Store.upsert(ctx, copy); Scheduler.schedule(ctx, copy); reload()
+                            },
+                            onDelete = {
+                                Scheduler.cancel(ctx, alarm); Store.delete(ctx, alarm.id); reload()
+                            })
+                    }
+                    item { Spacer(Modifier.height(84.dp)) }
+                }
+
+                // ===== شريط سفلي: أربع صفحات =====
+                BottomBar(palette) { idx ->
+                    if (idx != 0) {
+                        ctx.startActivity(Intent(ctx, LegacyActivity::class.java)
+                            .putExtra("section", idx))
+                    }
+                }
             }
-            r.addView(ui.title(if (ok) "✅" else "❌", 19f))
-            r.addView(ui.sub(label, 15.5f), LinearLayout.LayoutParams(0, -2, 1f))
-            if (!ok) r.addView(ui.button(fixLabel) { fix() }.apply {
-                layoutParams = LinearLayout.LayoutParams(-2, -2)
-            })
-            card.addView(r)
+
+            // ===== زر إضافة عائم =====
+            FloatingActionButton(
+                onClick = {
+                    editing = AlarmItem(hour = 7, minute = 0)
+                    showSheet = true
+                },
+                containerColor = palette.primary, contentColor = Color.White,
+                shape = CircleShape,
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 24.dp, bottom = 92.dp)
+            ) { Icon(Icons.Filled.Add, "منبه جديد", Modifier.size(28.dp)) }
+
+            // ===== ورقة إضافة/تعديل سريعة بعجلة وقت =====
+            if (showSheet && editing != null) {
+                QuickEditSheet(palette, editing!!,
+                    onDismiss = { showSheet = false },
+                    onSave = { saved ->
+                        Store.upsert(ctx, saved)
+                        Scheduler.schedule(ctx, saved)
+                        showSheet = false; reload()
+                        Toast.makeText(ctx, "يرن ${fmtTime(saved.hour, saved.minute)}",
+                            Toast.LENGTH_SHORT).show()
+                    },
+                    onFullEdit = { draft ->
+                        // احفظ المسودة ثم افتح المحرر الكامل عليها
+                        Store.upsert(ctx, draft)
+                        showSheet = false
+                        ctx.startActivity(Intent(ctx, EditorActivity::class.java)
+                            .putExtra("alarm_id", draft.id))
+                    })
+            }
+
+            // ===== ترحيب الصلاحيات خطوة خطوة (أول تشغيل) =====
+            if (showOnboarding) {
+                OnboardingSheet(palette, onDone = {
+                    Store.setBool(ctx, "onboarding_done", true)
+                    showOnboarding = false
+                })
+            }
         }
-        val notifOk = if (Build.VERSION.SDK_INT >= 33)
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        else true
-        row(notifOk, "صلاحية الإشعارات", "طلب") {
-            if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 8001)
+    }
+}
+
+@Composable
+private fun CompanionStrip(palette: Palette) {
+    val ctx = LocalContext.current
+    val (emoji, stage) = Unlocks.companionStage(ctx)
+    val pts = Store.int(ctx, "companion_points", 0)
+    val nextAt = listOf(3, 10, 20, 35, 60).firstOrNull { pts < it } ?: 60
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.card),
+        modifier = Modifier.fillMaxWidth().border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(emoji, fontSize = 30.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("رفيقك: $stage • مستوى ${Unlocks.level(ctx)}",
+                    style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+                Text("سلسلة ${Store.int(ctx, "wake_streak", 0)} يوم • صحوات ${Store.int(ctx, "wake_total", 0)}",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { (pts.toFloat() / nextAt).coerceIn(0f, 1f) },
+                    color = palette.accent, trackColor = palette.onSky.copy(alpha = 0.15f),
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                )
+            }
         }
-        row(Scheduler.canExact(this), "المنبهات الدقيقة", "فتح الإعداد") {
-            if (Build.VERSION.SDK_INT >= 31) {
-                try {
-                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                        Uri.parse("package:$packageName")))
-                } catch (_: Exception) {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:$packageName")))
+    }
+}
+
+@Composable
+private fun TemplateChip(palette: Palette, text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(palette.card)
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(50))
+            .bounceClick { onClick() }
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = palette.onSky)
+    }
+}
+
+@Composable
+private fun AlarmCard(
+    palette: Palette, alarm: AlarmItem,
+    onToggle: (Boolean) -> Unit, onClick: () -> Unit,
+    onCopy: () -> Unit, onDelete: () -> Unit
+) {
+    val alpha by animateFloatAsState(if (alarm.enabled) 1f else 0.55f,
+        spring(stiffness = Spring.StiffnessLow), label = "alarmAlpha")
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.card),
+        modifier = Modifier.fillMaxWidth()
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(24.dp))
+            .alpha(alpha)
+            .bounceClick { onClick() }
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(fmtTime(alarm.hour, alarm.minute),
+                        style = MaterialTheme.typography.headlineLarge, color = palette.onSky)
+                    Text("${alarm.label} • ${alarm.daysText()}",
+                        style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                }
+                Switch(
+                    checked = alarm.enabled, onCheckedChange = onToggle,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = palette.primary,
+                        uncheckedThumbColor = palette.onSky.copy(alpha = 0.8f),
+                        uncheckedTrackColor = palette.onSky.copy(alpha = 0.18f),
+                        uncheckedBorderColor = Color.Transparent
+                    )
+                )
+            }
+            val extras = mutableListOf<Pair<ImageVector, String>>()
+            if (alarm.wheel) extras.add(Icons.Filled.Alarm to "عجلة حظ")
+            else if (alarm.task != TaskType.NONE) extras.add(Icons.Filled.Check to alarm.task.label)
+            if (alarm.torch != TorchMode.OFF) extras.add(Icons.Filled.FlashOn to "كشاف")
+            if (alarm.wakeCheckMin > 0) extras.add(Icons.Filled.Visibility to "تأكيد صحوة")
+            if (alarm.snoozeMax > 0) extras.add(Icons.Filled.Snooze to "غفوة ${alarm.snoozeMin}د")
+            if (extras.isNotEmpty() || true) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        extras.take(3).forEach { (icon, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, null, tint = palette.accent, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(label, style = MaterialTheme.typography.labelMedium,
+                                    color = palette.onSkyMuted)
+                            }
+                        }
+                    }
+                    IconButton(onClick = onClick, Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Edit, "تعديل", tint = palette.onSkyMuted,
+                            modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onCopy, Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.ContentCopy, "نسخ", tint = palette.onSkyMuted,
+                            modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDelete, Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Delete, "حذف", tint = palette.onSkyMuted,
+                            modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        row(pm.isIgnoringBatteryOptimizations(packageName), "استثناء تحسين البطارية", "طلب") {
-            try {
-                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")))
-            } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    }
+}
+
+@Composable
+private fun BottomBar(palette: Palette, onPick: (Int) -> Unit) {
+    val items = listOf(
+        NavItem("المنبهات", Icons.Filled.Alarm),
+        NavItem("النوم", Icons.Filled.Bedtime),
+        NavItem("رفيقي", Icons.Filled.Pets),
+        NavItem("الإعدادات", Icons.Filled.Settings)
+    )
+    Row(
+        Modifier.fillMaxWidth()
+            .background(palette.phase.top.copy(alpha = 0.55f))
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceAround
+    ) {
+        items.forEachIndexed { i, item ->
+            val selected = i == 0
+            val bg by animateColorAsState(
+                if (selected) palette.primary else Color.Transparent, label = "navBg")
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(bg)
+                    .bounceClick { onPick(i) }
+                    .padding(horizontal = 16.dp, vertical = 7.dp)
+            ) {
+                Icon(item.icon, item.label,
+                    tint = if (selected) Color.White else palette.onSkyMuted,
+                    modifier = Modifier.size(22.dp))
+                Text(item.label, style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) Color.White else palette.onSkyMuted)
             }
         }
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        val fullOk = if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true
-        row(fullOk, "الشاشة الكاملة عند الرنين", "فتح الإعداد") {
-            if (Build.VERSION.SDK_INT >= 34) {
-                try {
-                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                        Uri.parse("package:$packageName")))
-                } catch (_: Exception) {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:$packageName")))
-                }
+    }
+}
+
+/** عجلة اختيار وقت دوّارة (ساعات/دقائق) مع التقاط مغناطيسي. */
+@Composable
+private fun WheelColumn(
+    palette: Palette, values: List<String>, initial: Int, onSettle: (Int) -> Unit
+) {
+    val repeat = 40
+    val start = repeat / 2 * values.size + initial
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = start - 2)
+    LaunchedEffect(state) {
+        snapshotFlow { state.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) {
+                val idx = (state.firstVisibleItemIndex + 2) % values.size
+                onSettle((idx + values.size) % values.size)
             }
         }
-        val needsCamera = Store.loadAlarms(this).any { it.enabled && (it.task == TaskType.QR || it.wheel) }
-        if (needsCamera) {
-            row(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-                "الكاميرا لمهمة QR", "طلب") {
-                requestPermissions(arrayOf(Manifest.permission.CAMERA), 8002)
+    }
+    Box(Modifier.height(180.dp).width(84.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.primary.copy(alpha = 0.22f)))
+        LazyColumn(
+            state = state,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(repeat * values.size) { i ->
+                val v = values[i % values.size]
+                val center = state.firstVisibleItemIndex + 2
+                val dist = kotlin.math.abs(i - center)
+                Text(
+                    v,
+                    fontSize = if (dist == 0) 34.sp else 24.sp,
+                    fontWeight = if (dist == 0) FontWeight.ExtraBold else FontWeight.Medium,
+                    color = palette.onSky.copy(alpha = when (dist) { 0 -> 1f; 1 -> 0.55f; else -> 0.28f }),
+                    modifier = Modifier.height(52.dp).padding(top = 6.dp)
+                )
             }
         }
-        val needsSteps = Store.loadAlarms(this).any { it.enabled && (it.task == TaskType.STEPS || it.wheel) }
-        if (needsSteps && Build.VERSION.SDK_INT >= 29) {
-            row(checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED,
-                "النشاط البدني لتحدي المشي", "طلب") {
-                requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 8003)
-            }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun QuickEditSheet(
+    palette: Palette, initial: AlarmItem,
+    onDismiss: () -> Unit, onSave: (AlarmItem) -> Unit, onFullEdit: (AlarmItem) -> Unit
+) {
+    var hour by remember { mutableIntStateOf(initial.hour) }
+    var minute by remember { mutableIntStateOf(initial.minute) }
+    var label by remember { mutableStateOf(initial.label) }
+    val days = remember {
+        mutableStateListOf<Boolean>().apply {
+            repeat(7) { add(initial.daysMask and (1 shl it) != 0) }
         }
-        card.addView(ui.sub("على سامسونج: تأكد أيضًا أن التطبيق مو في «التطبيقات النائمة» من إعدادات البطارية."))
-        card.addView(ui.button("🧪 تجربة كاملة: منبه يرن بعد دقيقة", true) {
-            val test = AlarmItem(
-                id = System.currentTimeMillis() + 555,
-                hour = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }.get(Calendar.HOUR_OF_DAY),
-                minute = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }.get(Calendar.MINUTE),
-                label = "تجربة فحص المنبه 🩺", icon = "🧪", daysMask = 0, enabled = true
+    }
+    val dayNames = listOf("أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت")
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.phase.top,
+        contentColor = palette.onSky
+    ) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(if (Store.get(LocalContext.current, initial.id) == null) "منبه جديد" else "تعديل المنبه",
+                style = MaterialTheme.typography.titleLarge, color = palette.onSky)
+            Spacer(Modifier.height(12.dp))
+            // العجلة: ساعات يمين، دقائق يسار في RTL تظهر مرتبة بصريًا
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center) {
+                WheelColumn(palette, (0..23).map { val h12 = when { it == 0 -> 12; it > 12 -> it - 12; else -> it }; "$h12" },
+                    hour) { hour = it }
+                Text(":", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
+                    color = palette.onSky, modifier = Modifier.padding(horizontal = 4.dp))
+                WheelColumn(palette, (0..59).map { String.format("%02d", it) },
+                    minute) { minute = it }
+            }
+            Text(fmtTime(hour, minute), style = MaterialTheme.typography.titleMedium,
+                color = palette.accent)
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = label, onValueChange = { label = it },
+                label = { Text("اسم المنبه") }, singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = palette.onSky, unfocusedTextColor = palette.onSky,
+                    focusedBorderColor = palette.accent, unfocusedBorderColor = palette.cardBorder,
+                    focusedLabelColor = palette.accent, unfocusedLabelColor = palette.onSkyMuted
+                ),
+                modifier = Modifier.fillMaxWidth()
             )
-            Store.upsert(this, test)
-            Scheduler.schedule(this, test)
-            Toast.makeText(this, "🧪 بيرن بعد دقيقة بنفس مسار الرنين الحقيقي، اقفل الشاشة", Toast.LENGTH_LONG).show()
-        })
-        return card
-    }
-
-    private fun quickNap(minutes: Int) {
-        val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, minutes) }
-        val nap = AlarmItem(
-            id = System.currentTimeMillis(),
-            hour = cal.get(Calendar.HOUR_OF_DAY), minute = cal.get(Calendar.MINUTE),
-            label = "قيلولة $minutes دقيقة", icon = "😴", daysMask = 0,
-            task = TaskType.NONE, torch = TorchMode.PULSE, melody = Melody.SUNRISE
-        )
-        Store.upsert(this, nap)
-        Scheduler.schedule(this, nap)
-        Toast.makeText(this, "😴 قيلولة $minutes دقيقة، تصحى ${nap.timeText()}", Toast.LENGTH_LONG).show()
-        build()
-    }
-
-    private fun formatRemaining(ms: Long): String {
-        if (ms <= 0) return "الآن"
-        val sec = ms / 1000
-        return when {
-            sec < 60 -> "$sec ثانية"
-            sec < 3600 -> "${sec / 60} دقيقة و${sec % 60} ثانية"
-            sec < 86400 -> "${sec / 3600} ساعة و${(sec % 3600) / 60} دقيقة"
-            else -> "${sec / 86400} يوم و${(sec % 86400) / 3600} ساعة"
-        }
-    }
-
-    private fun updateClock() {
-        val now = Calendar.getInstance()
-        val style = Store.clockStyle(this)
-        clockTv?.text = when (style) {
-            ClockStyle.WORDS -> {
-                val h = now.get(Calendar.HOUR); val m = now.get(Calendar.MINUTE)
-                val hoursAr = listOf("الثانية عشرة", "الواحدة", "الثانية", "الثالثة", "الرابعة", "الخامسة",
-                    "السادسة", "السابعة", "الثامنة", "التاسعة", "العاشرة", "الحادية عشرة")
-                "الساعة ${hoursAr[h]} و$m دقيقة"
+            Spacer(Modifier.height(14.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                dayNames.forEachIndexed { i, name ->
+                    val sel = days[i]
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50))
+                            .background(if (sel) palette.primary else palette.card)
+                            .border(1.dp, palette.cardBorder, RoundedCornerShape(50))
+                            .bounceClick { days[i] = !days[i] }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Text(name, style = MaterialTheme.typography.labelLarge,
+                            color = if (sel) Color.White else palette.onSky)
+                    }
+                }
             }
-            else -> SimpleDateFormat("h:mm:ss a", Locale("ar")).format(Date())
-        }
-        val next = Scheduler.nextAlarm(this)
-        countdownTv?.text = if (next == null) "لا منبه قادم 😴 أضف واحدًا وابدأ الأسطورة"
-        else "${next.first.icon} ${next.first.label} بعد ${formatRemaining(next.second - System.currentTimeMillis())}"
-        // مؤقّت
-        if (timerEndAt > 0) {
-            val left = timerEndAt - System.currentTimeMillis()
-            if (left <= 0) {
-                timerEndAt = 0
-                timerTv?.text = "⏰ انتهى المؤقّت!"
-                Effects.previewMelody(this, Melody.PARTY)
-                Effects.previewVibrate(this, VibratePattern.STRONG)
-                Notify.info(this, "⏲️ انتهى المؤقّت", "خلص وقتك يا بطل")
-            } else {
-                val s = left / 1000
-                timerTv?.text = String.format("%02d:%02d", s / 60, s % 60)
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = {
+                    var mask = 0
+                    days.forEachIndexed { i, on -> if (on) mask = mask or (1 shl i) }
+                    onSave(initial.copy(
+                        hour = hour, minute = minute,
+                        label = label.ifBlank { "منبه" },
+                        daysMask = mask,
+                        oneShotDay = if (mask != 0) 0 else initial.oneShotDay,
+                        enabled = true
+                    ))
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp)
+            ) { Text("حفظ المنبه", style = MaterialTheme.typography.titleMedium) }
+            TextButton(onClick = {
+                var mask = 0
+                days.forEachIndexed { i, on -> if (on) mask = mask or (1 shl i) }
+                onFullEdit(initial.copy(hour = hour, minute = minute,
+                    label = label.ifBlank { "منبه" }, daysMask = mask, enabled = true))
+            }) {
+                Text("تخصيص كامل: مهمة إيقاف، كشاف، نغمة…", color = palette.accent)
             }
-        }
-        if (stopwatchRunning) {
-            val elapsed = stopwatchAccum + (SystemClock.elapsedRealtime() - stopwatchStart)
-            val s = elapsed / 1000
-            stopwatchTv?.text = String.format("%02d:%02d.%d", s / 60, s % 60, (elapsed % 1000) / 100)
+            Spacer(Modifier.height(12.dp))
         }
     }
+}
 
-    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
-        super.onRequestPermissionsResult(code, perms, results)
-        build()
+/** ترحيب أول تشغيل: صلاحيات خطوة خطوة مع مؤشر جاهزية وشرح لكل بند. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OnboardingSheet(palette: Palette, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    var step by remember { mutableIntStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val nm = ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as NotificationManager
+    val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as PowerManager
+    data class PermStep(val title: String, val desc: String, val ok: Boolean, val fix: () -> Unit)
+    val steps = listOf(
+        PermStep("الإشعارات", "تنبيه الرنين وتأكيد الصحوة.",
+            if (Build.VERSION.SDK_INT >= 33)
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED else true) {
+            if (Build.VERSION.SDK_INT >= 33 && ctx is android.app.Activity)
+                ctx.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 8001)
+        },
+        PermStep("المنبه الدقيق", "يرن في وقته بالضبط.",
+            Scheduler.canExact(ctx)) {
+            if (Build.VERSION.SDK_INT >= 31) runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:${ctx.packageName}")))
+            }
+        },
+        PermStep("استثناء البطارية", "حتى لا يُقفل التطبيق بالليل.",
+            pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
+            runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${ctx.packageName}")))
+            }
+        },
+        PermStep("الشاشة الكاملة", "شاشة الرنين فوق القفل.",
+            if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true) {
+            if (Build.VERSION.SDK_INT >= 34) runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:${ctx.packageName}")))
+            }
+        }
+    )
+    @Suppress("UNUSED_EXPRESSION") refresh // إعادة حساب عند العودة من الإعدادات
+    val readyCount = steps.count { it.ok }
+    ModalBottomSheet(
+        onDismissRequest = onDone,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.phase.top, contentColor = palette.onSky
+    ) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("أهلًا بك في منبّه موسى", style = MaterialTheme.typography.headlineMedium,
+                color = palette.onSky)
+            Text("أربع خطوات لموثوقية كاملة",
+                style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+            Spacer(Modifier.height(16.dp))
+            // مؤشر جاهزية (من الخطة الأولى)
+            Box(contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    progress = { readyCount / steps.size.toFloat() },
+                    color = palette.accent, trackColor = palette.onSky.copy(alpha = 0.15f),
+                    strokeWidth = 8.dp, modifier = Modifier.size(92.dp)
+                )
+                Text("${readyCount * 100 / steps.size}٪",
+                    style = MaterialTheme.typography.titleLarge, color = palette.onSky)
+            }
+            Spacer(Modifier.height(16.dp))
+            steps.forEachIndexed { i, s ->
+                val active = i == step
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (active) palette.card
+                        else palette.card.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                        .border(1.dp, if (active) palette.accent else palette.cardBorder,
+                            RoundedCornerShape(18.dp))
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape)
+                                .background(if (s.ok) palette.accent else palette.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (s.ok) Icon(Icons.Filled.Check, null, tint = Color.White,
+                                modifier = Modifier.size(18.dp))
+                            else Text("${i + 1}", color = Color.White,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.title, style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Text(s.desc, style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onSkyMuted)
+                        }
+                        if (!s.ok) {
+                            Button(onClick = { s.fix(); refresh++ },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primary),
+                                shape = RoundedCornerShape(12.dp)) { Text("فعّل") }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onDone) {
+                    Text("تخطي الآن", color = palette.onSkyMuted)
+                }
+                Button(
+                    onClick = {
+                        refresh++
+                        if (step < steps.lastIndex) step++ else onDone()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (step < steps.lastIndex) "التالي" else "ابدأ")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            // إعادة حساب الحالات بعد العودة من الإعدادات
+            val owner = LocalLifecycleOwner.current
+            DisposableEffect(owner) {
+                val obs = LifecycleEventObserver { _, e ->
+                    if (e == Lifecycle.Event.ON_RESUME) refresh++
+                }
+                owner.lifecycle.addObserver(obs)
+                onDispose { owner.lifecycle.removeObserver(obs) }
+            }
+        }
     }
 }
