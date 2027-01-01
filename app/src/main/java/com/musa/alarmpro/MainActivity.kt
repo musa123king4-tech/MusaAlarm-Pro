@@ -135,8 +135,8 @@ class MainActivity : ComponentActivity() {
                 val nap = AlarmItem(
                     id = System.currentTimeMillis(),
                     hour = cal.get(Calendar.HOUR_OF_DAY), minute = cal.get(Calendar.MINUTE),
-                    label = "قيلولة 20 دقيقة", icon = "😴", daysMask = 0,
-                    task = TaskType.NONE, torch = TorchMode.PULSE, melody = Melody.SUNRISE
+                    label = "قيلولة 20 دقيقة", icon = "alarm", daysMask = 0,
+                    task = TaskType.NONE, torch = TorchMode.PULSE, melody = Melody.BIRDS
                 )
                 Store.upsert(this, nap); Scheduler.schedule(this, nap)
             }
@@ -167,7 +167,20 @@ private fun AlarmsRoot() {
     }
     val phase = DayPhase.now(Calendar.getInstance().apply { timeInMillis = nowMs }
         .get(Calendar.HOUR_OF_DAY))
-    val palette = rememberPalette(theme, phase)
+    var appearance by remember { mutableStateOf(runCatching {
+        AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY)) }
+    var bgMode by remember { mutableStateOf(runCatching {
+        BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME)) }
+    var transparency by remember { mutableStateOf(Store.int(ctx, "card_alpha", 35) / 100f) }
+    var orbScale by remember { mutableStateOf(Store.int(ctx, "orb_scale", 70) / 100f) }
+    var weather by remember { mutableStateOf(LiveData.cachedWeather(ctx)) }
+    LaunchedEffect(Unit) {
+        PrayerTimes.appContext = ctx.applicationContext
+        LiveData.refreshWeather(ctx) { weather = it }
+        PrayerTimes.refresh(ctx)
+    }
+    val palette = rememberPalette(theme, phase, bgMode, weather?.kind ?: WeatherKind.UNKNOWN,
+        transparency, appearance, orbScale)
     var animationsOn by remember { mutableStateOf(Store.bool(ctx, "animations", true)) }
 
     var alarms by remember { mutableStateOf(Store.loadAlarms(ctx)) }
@@ -196,7 +209,7 @@ private fun AlarmsRoot() {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 // ===== ترويسة خفيفة =====
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -204,7 +217,8 @@ private fun AlarmsRoot() {
                             color = palette.onSky)
                         Text(
                             SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date(nowMs)) +
-                                " • ${phase.label}",
+                                " • ${LiveData.hijriToday()}" +
+                                (weather?.let { " • ${it.summary()}" } ?: " • ${phase.label}"),
                             style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
                         )
                     }
@@ -251,7 +265,11 @@ private fun AlarmsRoot() {
                                 },
                                 onOpenTools = { toolsOpen = true },
                                 onAlarmsChanged = { reload() },
-                                onAnimationsChange = { animationsOn = it }
+                                onAnimationsChange = { animationsOn = it },
+                                onAppearanceChange = { a, b, t, o ->
+                                    appearance = a; bgMode = b; transparency = t; orbScale = o
+                                },
+                                onWeatherRefresh = { LiveData.refreshWeather(ctx) { weather = it } }
                             )
                         }
                     }
@@ -418,7 +436,7 @@ private fun AlarmsRoot() {
 @Composable
 private fun CompanionStrip(palette: Palette) {
     val ctx = LocalContext.current
-    val (emoji, stage) = Unlocks.companionStage(ctx)
+    val (_, stage) = Unlocks.companionStage(ctx)
     val pts = Store.int(ctx, "companion_points", 0)
     val nextAt = listOf(3, 10, 20, 35, 60).firstOrNull { pts < it } ?: 60
     Card(
@@ -427,7 +445,7 @@ private fun CompanionStrip(palette: Palette) {
         modifier = Modifier.fillMaxWidth().border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(emoji, fontSize = 30.sp)
+            Icon(Icons.Filled.Pets, null, tint = palette.accent, modifier = Modifier.size(32.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("رفيقك: $stage • مستوى ${Unlocks.level(ctx)}",
@@ -499,6 +517,8 @@ private fun AlarmCard(
             if (alarm.torch != TorchMode.OFF) extras.add(Icons.Filled.FlashOn to "كشاف")
             if (alarm.wakeCheckMin > 0) extras.add(Icons.Filled.Visibility to "تأكيد صحوة")
             if (alarm.snoozeMax > 0) extras.add(Icons.Filled.Snooze to "غفوة ${alarm.snoozeMin}د")
+            if (alarm.prayerName.isNotEmpty()) extras.add(Icons.Filled.Alarm to PrayerTimes.label(alarm.prayerName))
+            if (alarm.adhkarMode.isNotEmpty()) extras.add(Icons.Filled.Check to if (alarm.adhkarMode == "morning") "أذكار الصباح" else "أذكار المساء")
             if (extras.isNotEmpty() || true) {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -28,6 +28,7 @@ object Scheduler {
     }
 
     fun schedule(ctx: Context, alarm: AlarmItem) {
+        PrayerTimes.appContext = ctx.applicationContext
         try {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             cancel(ctx, alarm)
@@ -84,6 +85,8 @@ object Scheduler {
     }
 
     fun rescheduleAll(ctx: Context) {
+        PrayerTimes.appContext = ctx.applicationContext
+        if (Store.loadAlarms(ctx).any { it.prayerName.isNotEmpty() }) PrayerTimes.refresh(ctx)
         try { Store.loadAlarms(ctx).forEach { schedule(ctx, it) } } catch (e: Exception) {
             Stability.record(ctx, "إعادة جدولة الكل", e)
         }
@@ -156,7 +159,7 @@ class AlarmReceiver : BroadcastReceiver() {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         })
                     } catch (_: Exception) {}
-                    Notify.info(ctx, "👀 صاحي؟", "أكّد صحوتك قبل ما يرجع المنبه يرن", 5004)
+                    Notify.info(ctx, "صاحي؟", "أكّد صحوتك قبل ما يرجع المنبه يرن", 5004)
                 }
                 Scheduler.ACTION_PRE -> {
                     val alarm = Store.get(ctx, intent.getLongExtra(Scheduler.EXTRA_ID, -1)) ?: return
@@ -169,7 +172,11 @@ class AlarmReceiver : BroadcastReceiver() {
                     val isSnooze = intent.getBooleanExtra(Scheduler.EXTRA_SNOOZE, false)
                     // منبه مرة واحدة: عطّله بعد الرنين، والمتكرر أعد جدولته
                     if (!isSnooze) {
-                        if (alarm.daysMask == 0) {
+                        if (alarm.prayerName.isNotEmpty()) {
+                            alarm.snoozeUsed = 0; Store.upsert(ctx, alarm)
+                            PrayerTimes.refresh(ctx) { Scheduler.schedule(ctx, alarm) }
+                            Scheduler.schedule(ctx, alarm)
+                        } else if (alarm.daysMask == 0) {
                             alarm.enabled = false; alarm.snoozeUsed = 0
                             Store.upsert(ctx, alarm)
                         } else {

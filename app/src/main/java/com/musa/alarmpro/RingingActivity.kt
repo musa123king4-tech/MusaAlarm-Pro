@@ -12,6 +12,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -65,7 +67,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -171,7 +175,12 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
     // ================= الواجهة =================
     @Composable
     private fun RingingRoot() {
-        val palette = rememberPalette(theme, DayPhase.now())
+        val palette = rememberPalette(theme, DayPhase.now(),
+            runCatching { BgMode.valueOf(Store.str(this, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME),
+            LiveData.cachedWeather(this)?.kind ?: WeatherKind.UNKNOWN,
+            Store.int(this, "card_alpha", 35) / 100f,
+            runCatching { AppearanceMode.valueOf(Store.str(this, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
+            Store.int(this, "orb_scale", 70) / 100f)
         val animationsOn = remember { Store.bool(this, "animations", true) }
         AlarmComposeTheme(palette) {
             Box(Modifier.fillMaxSize()) {
@@ -443,7 +452,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
     /** احتفال بعد الإيقاف: انفجار قصاصات + رسالة الليل + أذكار بعدّاد. */
     @Composable
     private fun SuccessScreen(palette: Palette, snoozes: Int, animationsOn: Boolean) {
-        val (emoji, stage) = Unlocks.companionStage(this)
+        val (_, stage) = Unlocks.companionStage(this)
         Box(Modifier.fillMaxSize()) {
             if (animationsOn) ConfettiBurst(palette)
             Column(
@@ -452,7 +461,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                     .padding(horizontal = 28.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(emoji, fontSize = 76.sp)
+                Icon(Icons.Filled.Alarm, null, tint = palette.accent, modifier = Modifier.size(64.dp))
                 Text("صحيت يا أسطورة!", style = MaterialTheme.typography.headlineLarge,
                     color = palette.accent, textAlign = TextAlign.Center)
                 Text(
@@ -467,6 +476,24 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                     style = MaterialTheme.typography.bodyLarge, color = palette.onSky,
                     textAlign = TextAlign.Center
                 )
+                Spacer(Modifier.height(14.dp))
+                Card(shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.card),
+                    modifier = Modifier.fillMaxWidth()
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))) {
+                    Column(Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("ملخص اليوم", style = MaterialTheme.typography.labelLarge,
+                            color = palette.accent)
+                        Text(LiveData.hijriToday() +
+                            (LiveData.cachedWeather(this@RingingActivity)?.let { " • ${it.summary()}" } ?: ""),
+                            style = MaterialTheme.typography.titleMedium, color = palette.onSky,
+                            textAlign = TextAlign.Center)
+                        if (LiveData.isFriday()) Text("يوم الجمعة: لا تنسَ سورة الكهف",
+                            style = MaterialTheme.typography.bodyLarge, color = palette.accent,
+                            textAlign = TextAlign.Center)
+                    }
+                }
                 val nightMsg = Store.str(this@RingingActivity, "night_message")
                 if (nightMsg.isNotEmpty()) {
                     Spacer(Modifier.height(18.dp))
@@ -485,35 +512,17 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                         }
                     }
                 }
-                if (Store.bool(this@RingingActivity, "azkar_on", true)) {
+                val adhkarMode = alarm.adhkarMode.ifEmpty {
+                    if (Store.bool(this@RingingActivity, "azkar_on", true)) "morning" else ""
+                }
+                if (adhkarMode.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))
-                    Text("أذكار الصباح", style = MaterialTheme.typography.headlineMedium,
-                        color = palette.accent)
+                    Text(if (adhkarMode == "morning") "أذكار الصباح" else "أذكار المساء",
+                        style = MaterialTheme.typography.headlineMedium, color = palette.accent)
+                    Text(AdhkarStore.SOURCE, style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onSkyMuted)
                     Spacer(Modifier.height(10.dp))
-                    Azkar.list.forEach { (zikr, count) ->
-                        var left by remember(zikr) { mutableIntStateOf(count) }
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = palette.card),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
-                                .border(1.dp, palette.cardBorder, RoundedCornerShape(18.dp))
-                                .bounceClick(enabled = left > 0) {
-                                    if (left > 0) {
-                                        left--; Effects.buzz(this@RingingActivity, 25)
-                                    }
-                                }
-                        ) {
-                            Row(Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text(zikr, style = MaterialTheme.typography.bodyLarge,
-                                    color = palette.onSky, modifier = Modifier.weight(1f))
-                                if (left == 0) Icon(Icons.Filled.Check, null,
-                                    tint = palette.accent)
-                                else Text("$left", style = MaterialTheme.typography.titleLarge,
-                                    color = palette.accent)
-                            }
-                        }
-                    }
+                    AdhkarSequence(palette, adhkarMode)
                 }
                 Spacer(Modifier.height(22.dp))
                 Button(
@@ -524,6 +533,65 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                 ) { Text("ابدأ يومك", style = MaterialTheme.typography.titleMedium) }
                 Spacer(Modifier.height(16.dp))
             }
+        }
+    }
+
+    @Composable
+    private fun AdhkarSequence(palette: Palette, mode: String) {
+        val items = remember(mode) { AdhkarStore.list(this@RingingActivity, mode) }
+        var index by remember(mode) { mutableIntStateOf(0) }
+        var left by remember(mode, index) {
+            mutableIntStateOf(items.getOrNull(index)?.repeat ?: 0)
+        }
+        if (items.isEmpty()) {
+            Text("قائمتك فارغة، أضف أذكارًا من صفحة النوم.",
+                color = palette.onSkyMuted)
+            return
+        }
+        if (index >= items.size) {
+            Icon(Icons.Filled.Check, null, tint = palette.accent,
+                modifier = Modifier.size(44.dp))
+            Text("تمت الأذكار، تقبل الله", style = MaterialTheme.typography.titleLarge,
+                color = palette.onSky)
+            return
+        }
+        val item = items[index]
+        // يبدأ بتشغيل أول ذكر صوتيًا، ثم كل ذكر عند الوصول إليه (TTS عربي الجهاز)
+        val tts = remember {
+            var engine: TextToSpeech? = null
+            engine = TextToSpeech(this@RingingActivity) { status ->
+                if (status == TextToSpeech.SUCCESS) engine?.language = Locale("ar")
+            }
+            engine
+        }
+        DisposableEffect(Unit) { onDispose { try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {} } }
+        LaunchedEffect(index) {
+            try { tts?.speak(item.text, TextToSpeech.QUEUE_FLUSH, null, "dhikr-$index") } catch (_: Exception) {}
+        }
+        Text("${index + 1} / ${items.size}",
+            style = MaterialTheme.typography.labelLarge, color = palette.onSkyMuted)
+        Card(shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = palette.card),
+            modifier = Modifier.fillMaxWidth()
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
+                .bounceClick {
+                    if (left > 1) { left--; Effects.buzz(this@RingingActivity, 25) }
+                    else { Effects.buzz(this@RingingActivity, 60); index++ }
+                }) {
+            Column(Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(item.text, style = MaterialTheme.typography.titleLarge,
+                    color = palette.onSky, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(14.dp))
+                Text("$left", style = MaterialTheme.typography.displayLarge
+                    .copy(fontSize = 44.sp), color = palette.accent)
+                Text("اضغط البطاقة مع كل مرة",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = { index++ }) {
+            Text("تخطي هذا الذكر", color = palette.onSkyMuted)
         }
     }
 

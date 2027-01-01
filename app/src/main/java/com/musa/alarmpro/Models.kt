@@ -7,25 +7,33 @@ import org.json.JSONObject
 import java.util.Calendar
 
 enum class TaskType(val label: String, val icon: String) {
-    NONE("بدون مهمة", "🔕"), MATH("مسائل رياضية", "🧮"), PHRASE("كتابة عبارة", "⌨️"),
-    SHAKE("هزّ الجوال", "📳"), MEMORY("ذاكرة ألوان/أرقام", "🧠"), STEPS("تحدي المشي", "🚶"), QR("مسح QR/باركود", "📷")
+    NONE("بدون مهمة",""), MATH("مسائل رياضية",""), PHRASE("كتابة عبارة",""),
+    SHAKE("هزّ الجوال",""), MEMORY("ذاكرة ألوان/أرقام",""), STEPS("تحدي المشي",""), QR("مسح QR/باركود","")
 }
 enum class TorchMode(val label: String) { OFF("مطفأ"), ON("مشغّل ثابت"), STROBE("وميض سريع"), PULSE("نبض هادئ"), SOS("إشارة SOS"), MUSIC("يومض مع النغمة") }
 enum class VibratePattern(val label: String) { OFF("بدون اهتزاز"), GENTLE("خفيف"), HEART("نبض قلب"), STRONG("قوي"), SOS("SOS"), WAVE("موجة متصاعدة") }
-enum class Melody(val label: String, val notes: IntArray, val tempoMs: Long) {
-    SUNRISE("شروق هادئ 🌅", intArrayOf(523, 659, 784, 1046, 784, 659), 420),
-    LEGEND("الأسطورة 👑", intArrayOf(392, 523, 659, 784, 1046, 784, 659, 523), 300),
-    NEON("نيون ⚡", intArrayOf(880, 1108, 1318, 1108, 880, 659), 220),
-    BIRDS("عصافير 🐦", intArrayOf(1568, 2093, 1568, 1760, 2093, 2349), 180),
-    DEEP("عميق 🌌", intArrayOf(196, 262, 330, 262, 196, 147), 520),
-    PARTY("حفلة 🎉", intArrayOf(523, 523, 784, 784, 880, 880, 784, 659), 240),
-    CLASSIC("كلاسيك 🔔", intArrayOf(1046, 1046, 1046, 1046), 350),
-    SYSTEM("نغمة النظام", intArrayOf(), 400),
-    CUSTOM("صوتي الخاص 🎙️", intArrayOf(), 400)
+/** تسجيلات حقيقية مرخصة تُجلب وقت البناء إلى res/raw (المصادر في README). لا موسيقى مولّدة. */
+enum class Melody(val label: String, val category: String, val rawName: String, val source: String) {
+    ADHAN("الأذان","إسلامية","adhan","Beautiful adhan — CC0"),
+    BELL("جرس قوي","عادية","bell","Schruns-Kirchenglocken — CC0"),
+    WHISTLE("صافرة حكم","عادية","whistle","SpliceSound — CC0"),
+    ROOSTER("صياح ديك","عادية","rooster","Medium rooster crowing — ملكية عامة"),
+    ALARM("إنذار قوي","عادية","alarm","Alarm or siren — ملكية عامة"),
+    BIRDS("عصافير الغابة","طبيعة","birds","Forest ambience — ملكية عامة"),
+    RAIN("مطر ورعد","طبيعة","rain","Rain thunder and birds — ملكية عامة"),
+    SEA("أمواج البحر","طبيعة","sea","On a pebble beach — ملكية عامة"),
+    SYSTEM("نغمة النظام","خاصة","","نغمة جهازك"),
+    CUSTOM("صوتي الخاص","خاصة","","تسجيلك أو ملفك");
+    companion object {
+        fun fromStored(name: String): Melody = when (name) {
+            "SUNRISE","LEGEND","NEON","DEEP","PARTY","CLASSIC" -> BELL
+            else -> runCatching { valueOf(name) }.getOrDefault(BELL)
+        }
+    }
 }
 enum class BgStyle(val label: String) {
-    STARS("نجوم ✨"), WAVES("موجات 🌊"), BUBBLES("فقاعات 🫧"), HEARTS("قلوب 💜"),
-    RAIN("مطر 🌧️"), SNOW("ثلج ❄️"), ORBITS("مدارات 🪐"), CONFETTI("قصاصات 🎊"), AURORA("شفق 🌌"), NONE("بدون حركة")
+    STARS("نجوم"), WAVES("موجات"), BUBBLES("فقاعات"), HEARTS("قلوب"),
+    RAIN("مطر"), SNOW("ثلج"), ORBITS("مدارات"), CONFETTI("قصاصات"), AURORA("شفق"), NONE("بدون حركة")
 }
 enum class ClockStyle(val label: String) { DIGITAL("رقمية"), ANALOG("عقارب"), BOTH("رقمية + عقارب"), WORDS("بالكلمات") }
 
@@ -35,18 +43,18 @@ data class AlarmTheme(
 )
 object Themes {
     val all = listOf(
-        AlarmTheme("blacknight", "الليل الأسود 🌑", Color.parseColor("#05070F"), Color.parseColor("#101736"), Color.parseColor("#7C4DFF"), Color.parseColor("#00E5FF"), Color.WHITE, Color.parseColor("#161D3D")),
-        AlarmTheme("aurora", "الشفق القطبي 🌌", Color.parseColor("#02141F"), Color.parseColor("#07332E"), Color.parseColor("#00E5A0"), Color.parseColor("#7C4DFF"), Color.WHITE, Color.parseColor("#0B2E33")),
-        AlarmTheme("neon", "نيون المدينة ⚡", Color.parseColor("#0D0221"), Color.parseColor("#2A0A4A"), Color.parseColor("#FF2E97"), Color.parseColor("#00E5FF"), Color.WHITE, Color.parseColor("#1E0B3D")),
-        AlarmTheme("sunset", "غروب خرافي 🌇", Color.parseColor("#1A0533"), Color.parseColor("#5C164E"), Color.parseColor("#FF7B54"), Color.parseColor("#FFD54F"), Color.WHITE, Color.parseColor("#33103F")),
-        AlarmTheme("ocean", "أعماق المحيط 🌊", Color.parseColor("#001B2E"), Color.parseColor("#003D5C"), Color.parseColor("#00B4D8"), Color.parseColor("#90E0EF"), Color.WHITE, Color.parseColor("#06314A")),
-        AlarmTheme("rose", "وردي حالم 🌸", Color.parseColor("#2B0A1E"), Color.parseColor("#571C3F"), Color.parseColor("#FF6FA5"), Color.parseColor("#FFC2D4"), Color.WHITE, Color.parseColor("#3D1430")),
-        AlarmTheme("gold", "ذهبي ملكي 👑", Color.parseColor("#141003"), Color.parseColor("#33270A"), Color.parseColor("#FFC400"), Color.parseColor("#FFE082"), Color.WHITE, Color.parseColor("#2A2008")),
-        AlarmTheme("forest", "غابة زمردية 🌲", Color.parseColor("#03140B"), Color.parseColor("#0B3320"), Color.parseColor("#2ECC71"), Color.parseColor("#A9DFBF"), Color.WHITE, Color.parseColor("#0E2A1A")),
-        AlarmTheme("lava", "بركان 🔥", Color.parseColor("#170404"), Color.parseColor("#3D0C02"), Color.parseColor("#FF5722"), Color.parseColor("#FFAB40"), Color.WHITE, Color.parseColor("#2E0D08")),
-        AlarmTheme("ice", "جليد قطبي 🧊", Color.parseColor("#06121F"), Color.parseColor("#12314F"), Color.parseColor("#81D4FA"), Color.parseColor("#E1F5FE"), Color.WHITE, Color.parseColor("#10293F")),
-        AlarmTheme("day", "نهاري أبيض ☀️", Color.parseColor("#F4F7FF"), Color.parseColor("#DCE9FF"), Color.parseColor("#5B5BD6"), Color.parseColor("#FF7B54"), Color.parseColor("#141A2E"), Color.WHITE),
-        AlarmTheme("candy", "حلوى 🍬", Color.parseColor("#FFF0F6"), Color.parseColor("#FFE3F1"), Color.parseColor("#E91E63"), Color.parseColor("#9C27B0"), Color.parseColor("#33102A"), Color.WHITE)
+        AlarmTheme("blacknight","الليل الأسود ", Color.parseColor("#05070F"), Color.parseColor("#101736"), Color.parseColor("#7C4DFF"), Color.parseColor("#00E5FF"), Color.WHITE, Color.parseColor("#161D3D")),
+        AlarmTheme("aurora","الشفق القطبي ", Color.parseColor("#02141F"), Color.parseColor("#07332E"), Color.parseColor("#00E5A0"), Color.parseColor("#7C4DFF"), Color.WHITE, Color.parseColor("#0B2E33")),
+        AlarmTheme("neon","نيون المدينة ", Color.parseColor("#0D0221"), Color.parseColor("#2A0A4A"), Color.parseColor("#FF2E97"), Color.parseColor("#00E5FF"), Color.WHITE, Color.parseColor("#1E0B3D")),
+        AlarmTheme("sunset","غروب خرافي ", Color.parseColor("#1A0533"), Color.parseColor("#5C164E"), Color.parseColor("#FF7B54"), Color.parseColor("#FFD54F"), Color.WHITE, Color.parseColor("#33103F")),
+        AlarmTheme("ocean","أعماق المحيط ", Color.parseColor("#001B2E"), Color.parseColor("#003D5C"), Color.parseColor("#00B4D8"), Color.parseColor("#90E0EF"), Color.WHITE, Color.parseColor("#06314A")),
+        AlarmTheme("rose","وردي حالم ", Color.parseColor("#2B0A1E"), Color.parseColor("#571C3F"), Color.parseColor("#FF6FA5"), Color.parseColor("#FFC2D4"), Color.WHITE, Color.parseColor("#3D1430")),
+        AlarmTheme("gold","ذهبي ملكي ", Color.parseColor("#141003"), Color.parseColor("#33270A"), Color.parseColor("#FFC400"), Color.parseColor("#FFE082"), Color.WHITE, Color.parseColor("#2A2008")),
+        AlarmTheme("forest","غابة زمردية ", Color.parseColor("#03140B"), Color.parseColor("#0B3320"), Color.parseColor("#2ECC71"), Color.parseColor("#A9DFBF"), Color.WHITE, Color.parseColor("#0E2A1A")),
+        AlarmTheme("lava","بركان ", Color.parseColor("#170404"), Color.parseColor("#3D0C02"), Color.parseColor("#FF5722"), Color.parseColor("#FFAB40"), Color.WHITE, Color.parseColor("#2E0D08")),
+        AlarmTheme("ice","جليد قطبي ", Color.parseColor("#06121F"), Color.parseColor("#12314F"), Color.parseColor("#81D4FA"), Color.parseColor("#E1F5FE"), Color.WHITE, Color.parseColor("#10293F")),
+        AlarmTheme("day","نهاري أبيض ", Color.parseColor("#F4F7FF"), Color.parseColor("#DCE9FF"), Color.parseColor("#5B5BD6"), Color.parseColor("#FF7B54"), Color.parseColor("#141A2E"), Color.WHITE),
+        AlarmTheme("candy","حلوى ", Color.parseColor("#FFF0F6"), Color.parseColor("#FFE3F1"), Color.parseColor("#E91E63"), Color.parseColor("#9C27B0"), Color.parseColor("#33102A"), Color.WHITE)
     )
     fun byId(id: String) = all.firstOrNull { it.id == id } ?: all[0]
 }
@@ -66,18 +74,21 @@ data class AlarmItem(
     var task: TaskType = TaskType.MATH, var taskLevel: Int = 2, var taskCount: Int = 3,
     var phrase: String = "أنا صاحي ونشيط",
     var shakeCount: Int = 20, var stepsGoal: Int = 30,
-    var melody: Melody = Melody.LEGEND,
+    var melody: Melody = Melody.BELL,
     var autoStopMin: Int = 10,
     var preAlertMin: Int = 0,            // تنبيه كشاف/اهتزاز قبل المنبه
     var sunriseMin: Int = 0,             // شروق تدريجي بإضاءة الشاشة عند الرنين
     var tts: Boolean = false,
     var themeId: String = "",            // فارغ = ثيم التطبيق
-    var icon: String = "⏰",
+    var icon: String = "alarm",
     var note: String = "",
     var qrCode: String = "",              // رمز QR/باركود مسجل مسبقًا
     var wakeCheckMin: Int = 0,            // تأكيد الصحوة بعد الإيقاف، 0=مطفأ
     var wheel: Boolean = false,           // عجلة الحظ تختار مهمة عشوائية
-    var customAudioUri: String = ""       // صوت مسجل/مختار كنغمة
+    var customAudioUri: String = "",      // صوت مسجل/مختار كنغمة
+    var prayerName: String = "",          // Fajr/Dhuhr/Asr/Maghrib/Isha أو فارغ
+    var prayerOffsetMin: Int = 0,         // قبل سالب/بعد موجب
+    var adhkarMode: String = ""           // morning/evening أو فارغ
 ) {
     fun timeText(): String {
         val h12 = when { hour == 0 -> 12; hour > 12 -> hour - 12; else -> hour }
@@ -88,12 +99,16 @@ data class AlarmItem(
         if (daysMask == 0) return if (oneShotDay > 0) "مرة واحدة بتاريخ" else "مرة واحدة"
         if (daysMask == 0b1111111) return "كل يوم"
         if (daysMask == 0b0111110) return "أيام الأسبوع" // اثنين..جمعة تقريبًا
-        val names = arrayOf("أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت")
-        return (0..6).filter { daysMask and (1 shl it) != 0 }.joinToString("، ") { names[it] }
+        val names = arrayOf("أحد","اثنين","ثلاثاء","أربعاء","خميس","جمعة","سبت")
+        return (0..6).filter { daysMask and (1 shl it) != 0 }.joinToString("،") { names[it] }
     }
     /** أقرب وقت رنين بعد [from] أو 0 إن لم يوجد. */
     fun nextTrigger(from: Long = System.currentTimeMillis()): Long {
         if (!enabled) return 0
+        if (prayerName.isNotEmpty()) {
+            val t = PrayerTimes.cachedTrigger(prayerName, prayerOffsetMin, from)
+            if (t > 0) return t
+        }
         val cal = Calendar.getInstance().apply {
             timeInMillis = from; set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
@@ -128,11 +143,12 @@ data class AlarmItem(
         put("preAlertMin", preAlertMin); put("sunriseMin", sunriseMin); put("tts", tts)
         put("themeId", themeId); put("icon", icon); put("note", note)
         put("qrCode", qrCode); put("wakeCheckMin", wakeCheckMin); put("wheel", wheel); put("customAudioUri", customAudioUri)
+        put("prayerName", prayerName); put("prayerOffsetMin", prayerOffsetMin); put("adhkarMode", adhkarMode)
     }
     companion object {
         fun fromJson(o: JSONObject): AlarmItem = AlarmItem().apply {
             id = o.optLong("id", System.currentTimeMillis()); hour = o.optInt("hour", 7)
-            minute = o.optInt("minute", 0); label = o.optString("label", "منبه")
+            minute = o.optInt("minute", 0); label = o.optString("label","منبه")
             enabled = o.optBoolean("enabled", true); daysMask = o.optInt("daysMask", 0)
             oneShotDay = o.optLong("oneShotDay", 0); snoozeMin = o.optInt("snoozeMin", 5)
             snoozeMax = o.optInt("snoozeMax", 3); snoozeUsed = o.optInt("snoozeUsed", 0)
@@ -141,14 +157,16 @@ data class AlarmItem(
             torch = runCatching { TorchMode.valueOf(o.optString("torch")) }.getOrDefault(TorchMode.PULSE)
             task = runCatching { TaskType.valueOf(o.optString("task")) }.getOrDefault(TaskType.MATH)
             taskLevel = o.optInt("taskLevel", 2); taskCount = o.optInt("taskCount", 3)
-            phrase = o.optString("phrase", "أنا صاحي ونشيط"); shakeCount = o.optInt("shakeCount", 20)
+            phrase = o.optString("phrase","أنا صاحي ونشيط"); shakeCount = o.optInt("shakeCount", 20)
             stepsGoal = o.optInt("stepsGoal", 20)
-            melody = runCatching { Melody.valueOf(o.optString("melody")) }.getOrDefault(Melody.LEGEND)
+            melody = Melody.fromStored(o.optString("melody"))
             autoStopMin = o.optInt("autoStopMin", 10); preAlertMin = o.optInt("preAlertMin", 0)
             sunriseMin = o.optInt("sunriseMin", 0); tts = o.optBoolean("tts", false)
-            themeId = o.optString("themeId", ""); icon = o.optString("icon", "⏰"); note = o.optString("note", "")
-            qrCode = o.optString("qrCode", ""); wakeCheckMin = o.optInt("wakeCheckMin", 0)
-            wheel = o.optBoolean("wheel", false); customAudioUri = o.optString("customAudioUri", "")
+            themeId = o.optString("themeId",""); icon = o.optString("icon","alarm"); note = o.optString("note","")
+            qrCode = o.optString("qrCode",""); wakeCheckMin = o.optInt("wakeCheckMin", 0)
+            wheel = o.optBoolean("wheel", false); customAudioUri = o.optString("customAudioUri","")
+            prayerName = o.optString("prayerName",""); prayerOffsetMin = o.optInt("prayerOffsetMin", 0)
+            adhkarMode = o.optString("adhkarMode","")
         }
     }
 }
@@ -176,13 +194,13 @@ object Store {
     fun delete(ctx: Context, id: Long) = saveAlarms(ctx, loadAlarms(ctx).filter { it.id != id })
 
     // إعدادات عامة
-    fun themeId(ctx: Context) = prefs(ctx).getString("theme", "blacknight") ?: "blacknight"
+    fun themeId(ctx: Context) = prefs(ctx).getString("theme","blacknight") ?:"blacknight"
     fun setTheme(ctx: Context, id: String) = prefs(ctx).edit().putString("theme", id).apply()
     fun customAccent(ctx: Context) = prefs(ctx).getInt("custom_accent", 0)
     fun setCustomAccent(ctx: Context, c: Int) = prefs(ctx).edit().putInt("custom_accent", c).apply()
-    fun bgStyle(ctx: Context) = runCatching { BgStyle.valueOf(prefs(ctx).getString("bg", "STARS")!!) }.getOrDefault(BgStyle.STARS)
+    fun bgStyle(ctx: Context) = runCatching { BgStyle.valueOf(prefs(ctx).getString("bg","STARS")!!) }.getOrDefault(BgStyle.STARS)
     fun setBg(ctx: Context, s: BgStyle) = prefs(ctx).edit().putString("bg", s.name).apply()
-    fun clockStyle(ctx: Context) = runCatching { ClockStyle.valueOf(prefs(ctx).getString("clock", "DIGITAL")!!) }.getOrDefault(ClockStyle.DIGITAL)
+    fun clockStyle(ctx: Context) = runCatching { ClockStyle.valueOf(prefs(ctx).getString("clock","DIGITAL")!!) }.getOrDefault(ClockStyle.DIGITAL)
     fun setClock(ctx: Context, s: ClockStyle) = prefs(ctx).edit().putString("clock", s.name).apply()
     fun bool(ctx: Context, k: String, def: Boolean) = prefs(ctx).getBoolean(k, def)
     fun setBool(ctx: Context, k: String, v: Boolean) = prefs(ctx).edit().putBoolean(k, v).apply()
@@ -207,7 +225,7 @@ object Store {
     }
     fun exportJson(ctx: Context): String {
         val arr = JSONArray(); loadAlarms(ctx).forEach { arr.put(it.toJson()) }
-        return JSONObject().put("app", "MusaAlarmPro").put("version", 1).put("alarms", arr).toString(2)
+        return JSONObject().put("app","MusaAlarmPro").put("version", 1).put("alarms", arr).toString(2)
     }
     fun importJson(ctx: Context, raw: String): Int {
         val o = JSONObject(raw)
@@ -220,11 +238,11 @@ object Store {
 
 object Phrases {
     val wake = listOf(
-        "صباح الأساطير يا موسى! 👑", "يوم جديد، إنجاز جديد 💪", "قم واصنع يومك الخرافي ✨",
-        "الفجر شاهد على الأبطال 🌅", "لا نوم بعد اليوم، عندك أحلام كبيرة 🚀",
-        "ابتسم، اليوم يومك 😃", "النجاح يبدأ بخطوة، وهذي أولها 🔥"
+        "صباح الأساطير يا موسى!", "يوم جديد، إنجاز جديد", "قم واصنع يومك الخرافي",
+        "الفجر شاهد على الأبطال", "لا نوم بعد اليوم، عندك أحلام كبيرة",
+        "ابتسم، اليوم يومك", "النجاح يبدأ بخطوة، وهذي أولها"
     )
-    val bedtime = listOf("وقت النوم يا بطل، بكرة يوم كبير 🌙", "اخفض الإضاءة وارتاح 😴", "نام بدري تصحى أسطورة 👑")
+    val bedtime = listOf("وقت النوم يا بطل، بكرة يوم كبير", "اخفض الإضاءة وارتاح", "نام بدري تصحى أسطورة")
     fun randomWake() = wake.random()
 }
 
@@ -235,14 +253,11 @@ object Unlocks {
     private fun total(ctx: Context) = Store.int(ctx, "wake_total", 0)
     private fun clean(ctx: Context) = Store.int(ctx, "no_snooze_wakes", 0)
     val themeReq: Map<String, Req> = mapOf(
-        "gold" to Req("سلسلة صحوة 3 أيام") { streak(it) >= 3 },
-        "lava" to Req("10 صحوات بدون غفوة") { clean(it) >= 10 },
-        "candy" to Req("20 صحوة إجمالًا") { total(it) >= 20 },
-        "ice" to Req("سلسلة صحوة 7 أيام") { streak(it) >= 7 }
+        "gold" to Req("سلسلة صحوة 3 أيام") { streak(it) >= 3 },"lava" to Req("10 صحوات بدون غفوة") { clean(it) >= 10 },"candy" to Req("20 صحوة إجمالًا") { total(it) >= 20 },"ice" to Req("سلسلة صحوة 7 أيام") { streak(it) >= 7 }
     )
     val melodyReq: Map<Melody, Req> = mapOf(
-        Melody.PARTY to Req("5 صحوات بدون غفوة") { clean(it) >= 5 },
-        Melody.LEGEND to Req("سلسلة صحوة يومين") { streak(it) >= 2 }
+        Melody.ALARM to Req("5 صحوات بدون غفوة") { clean(it) >= 5 },
+        Melody.ADHAN to Req("سلسلة صحوة يومين") { streak(it) >= 2 }
     )
     fun themeUnlocked(ctx: Context, id: String) = themeReq[id]?.test?.invoke(ctx) ?: true
     fun melodyUnlocked(ctx: Context, m: Melody) = melodyReq[m]?.test?.invoke(ctx) ?: true
@@ -250,24 +265,13 @@ object Unlocks {
     fun companionStage(ctx: Context): Pair<String, String> {
         val pts = Store.int(ctx, "companion_points", 0)
         return when {
-            pts >= 60 -> "🌳" to "شجرة أسطورية"
-            pts >= 35 -> "🌴" to "نخلة شامخة"
-            pts >= 20 -> "🌿" to "نبتة قوية"
-            pts >= 10 -> "🌱" to "برعم ينمو"
-            pts >= 3 -> "🌰" to "بذرة استيقظت"
-            else -> "🫘" to "بذرة نائمة"
+            pts >= 60 -> "tree" to "شجرة أسطورية"
+            pts >= 35 -> "palm" to "نخلة شامخة"
+            pts >= 20 -> "plant" to "نبتة قوية"
+            pts >= 10 -> "sprout" to "برعم ينمو"
+            pts >= 3 -> "seed" to "بذرة استيقظت"
+            else -> "sleeping" to "بذرة نائمة"
         }
     }
 }
 
-object Azkar {
-    val list = listOf(
-        "الحمد لله الذي أحيانا بعد ما أماتنا وإليه النشور" to 1,
-        "أصبحنا وأصبح الملك لله، والحمد لله" to 1,
-        "سبحان الله وبحمده" to 33,
-        "لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير" to 10,
-        "اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور" to 1,
-        "رضيت بالله ربًا وبالإسلام دينًا وبمحمد ﷺ نبيًا" to 3,
-        "أستغفر الله وأتوب إليه" to 33
-    )
-}

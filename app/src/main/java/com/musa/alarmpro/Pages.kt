@@ -55,6 +55,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -168,7 +175,7 @@ fun WrapChips(
     onPick: (Int) -> Unit
 ) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         options.forEachIndexed { i, label ->
@@ -315,7 +322,7 @@ fun SleepPage(palette: Palette, nowMs: Long) {
 
         item {
             SoftCard(palette) {
-                CardHead(palette, Icons.Filled.DarkMode, "حاسبة دورات النوم", "إذا نمت الحين، اصحَ في نهاية دورة")
+                CardHead(palette, Icons.Filled.DarkMode, "حاسبة دورات النوم", "تشمل 14 دقيقة حتى تغفى، ثم دورات 90 دقيقة")
                 Spacer(Modifier.height(14.dp))
                 val base = Calendar.getInstance().apply { timeInMillis = nowMs }
                 (1..6).forEach { c ->
@@ -434,6 +441,7 @@ fun SleepPage(palette: Palette, nowMs: Long) {
                 }
             }
         }
+        item { AdhkarManagerCard(palette) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
@@ -453,9 +461,9 @@ fun CompanionPage(palette: Palette, animationsOn: Boolean) {
 
     data class Ach(val title: String, val reward: String, val cur: Int, val target: Int)
     val achievements = listOf(
-        Ach("سلسلة صحوة يومين", "نغمة الأسطورة", streak, 2),
+        Ach("سلسلة صحوة يومين", "تكبيرات", streak, 2),
         Ach("سلسلة صحوة 3 أيام", "ثيم ذهبي ملكي", streak, 3),
-        Ach("5 صحوات بدون غفوة", "نغمة حفلة", clean, 5),
+        Ach("5 صحوات بدون غفوة", "جرس قوي", clean, 5),
         Ach("سلسلة صحوة 7 أيام", "ثيم جليد قطبي", streak, 7),
         Ach("10 صحوات بدون غفوة", "ثيم بركان", clean, 10),
         Ach("20 صحوة إجمالًا", "ثيم حلوى", total, 20)
@@ -711,7 +719,9 @@ fun SettingsPage(
     onThemeChange: (AlarmTheme) -> Unit,
     onOpenTools: () -> Unit,
     onAlarmsChanged: () -> Unit,
-    onAnimationsChange: (Boolean) -> Unit = {}
+    onAnimationsChange: (Boolean) -> Unit = {},
+    onAppearanceChange: (AppearanceMode, BgMode, Float, Float) -> Unit = { _, _, _, _ -> },
+    onWeatherRefresh: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     var themeId by remember { mutableStateOf(Store.themeId(ctx)) }
@@ -722,6 +732,13 @@ fun SettingsPage(
     var density by remember { mutableIntStateOf(Store.int(ctx, "density", 60)) }
     var importText by remember { mutableStateOf("") }
     var lastErr by remember { mutableStateOf(Stability.last(ctx)) }
+    var appearance by remember { mutableStateOf(runCatching {
+        AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY)) }
+    var bgMode by remember { mutableStateOf(runCatching {
+        BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME)) }
+    var cardAlpha by remember { mutableIntStateOf(Store.int(ctx, "card_alpha", 35)) }
+    var orbScale by remember { mutableIntStateOf(Store.int(ctx, "orb_scale", 70)) }
+    fun pushAppearance() = onAppearanceChange(appearance, bgMode, cardAlpha / 100f, orbScale / 100f)
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -752,6 +769,31 @@ fun SettingsPage(
                     accent = c; Store.setCustomAccent(ctx, c)
                     onThemeChange(Themes.byId(themeId))
                 }
+                Spacer(Modifier.height(14.dp))
+                Text("طور المظهر", style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+                Spacer(Modifier.height(8.dp))
+                WrapChips(palette, AppearanceMode.values().map { it.label },
+                    selected = { AppearanceMode.values()[it] == appearance }) { i ->
+                    appearance = AppearanceMode.values()[i]
+                    Store.setStr(ctx, "appearance", appearance.name); pushAppearance()
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("الخلفية", style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+                Spacer(Modifier.height(8.dp))
+                WrapChips(palette, BgMode.values().map { it.label },
+                    selected = { BgMode.values()[it] == bgMode }) { i ->
+                    bgMode = BgMode.values()[i]
+                    Store.setStr(ctx, "bg_mode", bgMode.name); pushAppearance()
+                    if (bgMode == BgMode.WEATHER_TIME) onWeatherRefresh()
+                }
+                SliderRow(palette, "شفافية البطاقات", "$cardAlpha%", cardAlpha, 5, 85, 5) { v ->
+                    cardAlpha = v; Store.setInt(ctx, "card_alpha", v); pushAppearance()
+                }
+                SliderRow(palette, "حجم الشمس/القمر", "$orbScale%", orbScale, 35, 220, 5) { v ->
+                    orbScale = v; Store.setInt(ctx, "orb_scale", v); pushAppearance()
+                }
+                Text("المعاينة فورية على الخلفية، والشمس دائمًا خلف النصوص.",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
             }
         }
 
@@ -794,6 +836,8 @@ fun SettingsPage(
                 }
             }
         }
+
+        item { LiveInfoCard(palette, onWeatherRefresh) }
 
         item { HealthCard(palette) }
 
@@ -847,7 +891,7 @@ fun SettingsPage(
 fun ThemePreviewGrid(palette: Palette, selectedId: String, onPick: (AlarmTheme) -> Unit) {
     val ctx = LocalContext.current
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Themes.all.forEach { t ->
@@ -934,7 +978,7 @@ fun AccentRow(palette: Palette, current: Int, onPick: (Int) -> Unit) {
         android.graphics.Color.parseColor("#FF6D00") to "برتقالي"
     )
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         options.forEach { (color, label) ->
@@ -968,7 +1012,7 @@ fun AccentRow(palette: Palette, current: Int, onPick: (Int) -> Unit) {
 @Composable
 fun BgPreviewGrid(palette: Palette, selected: BgStyle, onPick: (BgStyle) -> Unit) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         BgStyle.values().forEach { s ->
@@ -1085,7 +1129,7 @@ fun BgPreviewGrid(palette: Palette, selected: BgStyle, onPick: (BgStyle) -> Unit
 @Composable
 fun ClockPreviewRow(palette: Palette, selected: ClockStyle, onPick: (ClockStyle) -> Unit) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ClockStyle.values().forEach { s ->
@@ -1315,7 +1359,7 @@ fun HealthCard(palette: Palette) {
             val test = AlarmItem(
                 id = System.currentTimeMillis() + 555,
                 hour = cal.get(Calendar.HOUR_OF_DAY), minute = cal.get(Calendar.MINUTE),
-                label = "تجربة فحص المنبه", icon = "🧪", daysMask = 0, enabled = true
+                label = "تجربة فحص المنبه", icon = "alarm", daysMask = 0, enabled = true
             )
             Store.upsert(ctx, test)
             Scheduler.schedule(ctx, test)
@@ -1344,7 +1388,7 @@ object ToolsState {
             if (left <= 0) {
                 timerEndAt = 0
                 timerLabel = "انتهى المؤقّت"
-                Effects.previewMelody(ctx, Melody.PARTY)
+                Effects.previewMelody(ctx, Melody.BELL)
                 Effects.previewVibrate(ctx, VibratePattern.STRONG)
                 Notify.info(ctx, "انتهى المؤقّت", "خلص وقتك يا بطل")
             } else {
@@ -1411,9 +1455,9 @@ fun ToolsScreen(palette: Palette, animationsOn: Boolean, nowMs: Long, onBack: ()
                             id = System.currentTimeMillis(),
                             hour = cal.get(Calendar.HOUR_OF_DAY),
                             minute = cal.get(Calendar.MINUTE),
-                            label = "قيلولة $minutes دقيقة", icon = "😴", daysMask = 0,
+                            label = "قيلولة $minutes دقيقة", icon = "alarm", daysMask = 0,
                             task = TaskType.NONE, torch = TorchMode.PULSE,
-                            melody = Melody.SUNRISE
+                            melody = Melody.BIRDS
                         )
                         Store.upsert(ctx, nap)
                         Scheduler.schedule(ctx, nap)
@@ -1584,4 +1628,153 @@ fun clockWords(nowMs: Long): String {
     val m = cal.get(Calendar.MINUTE)
     return "الساعة ${hoursAr[cal.get(Calendar.HOUR)]}" +
         if (m == 0) " تمامًا" else " و$m دقيقة"
+}
+
+// ===== إدارة الأذكار والموقع والمواقيت =====
+
+@Composable
+fun AdhkarManagerCard(palette: Palette) {
+    val ctx = LocalContext.current
+    var mode by remember { mutableStateOf("morning") }
+    var version by remember { mutableIntStateOf(0) }
+    var newText by remember { mutableStateOf("") }
+    var newCount by remember { mutableIntStateOf(1) }
+    @Suppress("UNUSED_EXPRESSION") version
+    val items = AdhkarStore.list(ctx, mode)
+    SoftCard(palette) {
+        CardHead(palette, Icons.Filled.Spa, "أذكار الصباح والمساء", AdhkarStore.SOURCE)
+        Spacer(Modifier.height(10.dp))
+        WrapChips(palette, listOf("الصباح", "المساء"),
+            selected = { (it == 0) == (mode == "morning") }) { i ->
+            mode = if (i == 0) "morning" else "evening"
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("رتّب بالأسهم، عدّل العدد، أو احذف من قائمتك.",
+            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        items.forEachIndexed { index, item ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.text, style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onSky, maxLines = 2)
+                    Text("العدد: ${item.repeat}" + if (item.custom) " • خاص" else "",
+                        style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                }
+                IconButton(onClick = { AdhkarStore.move(ctx, mode, item.id, -1); version++ },
+                    enabled = index > 0) {
+                    Icon(Icons.Filled.KeyboardArrowUp, "تقديم", tint = palette.onSkyMuted,
+                        modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { AdhkarStore.move(ctx, mode, item.id, 1); version++ },
+                    enabled = index < items.lastIndex) {
+                    Icon(Icons.Filled.KeyboardArrowDown, "تأخير", tint = palette.onSkyMuted,
+                        modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = {
+                    AdhkarStore.setCount(ctx, item.id, (item.repeat - 1).coerceAtLeast(1)); version++
+                }) { Icon(Icons.Filled.Remove, "إنقاص العدد", tint = palette.accent,
+                    modifier = Modifier.size(18.dp)) }
+                IconButton(onClick = {
+                    AdhkarStore.setCount(ctx, item.id, item.repeat + 1); version++
+                }) { Icon(Icons.Filled.Add, "زيادة العدد", tint = palette.accent,
+                    modifier = Modifier.size(18.dp)) }
+                IconButton(onClick = {
+                    if (item.custom) AdhkarStore.deleteCustom(ctx, item.id)
+                    else AdhkarStore.hide(ctx, item.id)
+                    version++
+                }) { Icon(Icons.Filled.Delete, "حذف", tint = Color(0xFFFF6B6B),
+                    modifier = Modifier.size(18.dp)) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = newText, onValueChange = { newText = it },
+            placeholder = { Text("ذكر خاص تضيفه بنفسك…") },
+            shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
+            modifier = Modifier.fillMaxWidth())
+        SliderRow(palette, "عدد الذكر الخاص", "$newCount", newCount, 1, 100) { newCount = it }
+        PrimaryBtn(palette, "إضافة الذكر الخاص", Icons.Filled.Check) {
+            if (newText.isNotBlank()) {
+                AdhkarStore.addCustom(ctx, newText.trim(), newCount, mode)
+                newText = ""; version++
+            }
+        }
+    }
+}
+
+@Composable
+fun LiveInfoCard(palette: Palette, onWeatherRefresh: () -> Unit) {
+    val ctx = LocalContext.current
+    var version by remember { mutableIntStateOf(0) }
+    var lat by remember { mutableStateOf(Store.str(ctx, "manual_lat")) }
+    var lon by remember { mutableStateOf(Store.str(ctx, "manual_lon")) }
+    @Suppress("UNUSED_EXPRESSION") version
+    val weather = LiveData.cachedWeather(ctx)
+    val today = PrayerTimes.cachedDay(ctx, 0)
+    SoftCard(palette) {
+        CardHead(palette, Icons.Filled.Waves, "الطقس ومواقيت الصلاة",
+            "Open-Meteo وAladhan، بلا مفتاح")
+        Spacer(Modifier.height(8.dp))
+        Text((weather?.summary() ?: "الطقس غير محمّل بعد") + " • " + LiveData.hijriToday(),
+            style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+        if (today.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(PrayerTimes.names.joinToString("  •  ") { (k, label) ->
+                val t = today[k]
+                if (t == null) label else {
+                    val c = Calendar.getInstance().apply { timeInMillis = t }
+                    "$label ${fmtTime(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))}"
+                }
+            }, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) {
+                PrimaryBtn(palette, "تحديث الطقس والمواقيت", Icons.Filled.Refresh) {
+                    onWeatherRefresh()
+                    PrayerTimes.refresh(ctx) { version++ }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                PrimaryBtn(palette, "الموقع التقريبي", Icons.Filled.Check) {
+                    if (ctx is android.app.Activity) ctx.requestPermissions(
+                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 8004)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(value = lat, onValueChange = { lat = it },
+                placeholder = { Text("خط العرض") }, singleLine = true,
+                shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
+                modifier = Modifier.weight(1f))
+            OutlinedTextField(value = lon, onValueChange = { lon = it },
+                placeholder = { Text("خط الطول") }, singleLine = true,
+                shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
+                modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        PrimaryBtn(palette, "حفظ الموقع اليدوي", Icons.Filled.Save) {
+            Store.setStr(ctx, "manual_lat", lat.trim()); Store.setStr(ctx, "manual_lon", lon.trim())
+            onWeatherRefresh(); PrayerTimes.refresh(ctx) { version++ }
+            Toast.makeText(ctx, "حُفظ الموقع اليدوي", Toast.LENGTH_SHORT).show()
+        }
+        Text("بدون إذن أو موقع يدوي: الرياض افتراضيًا.",
+            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+    }
+}
+
+@Composable
+fun CollapsibleCard(palette: Palette, icon: ImageVector, title: String, sub: String = "",
+                    initiallyOpen: Boolean = false, content: @Composable () -> Unit) {
+    var open by remember(title) { mutableStateOf(initiallyOpen) }
+    SoftCard(palette) {
+        Row(Modifier.fillMaxWidth().bounceClick { open = !open },
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { CardHead(palette, icon, title, sub) }
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                if (open) "طي القسم" else "فتح القسم", tint = palette.accent,
+                modifier = Modifier.size(22.dp))
+        }
+        if (open) { Spacer(Modifier.height(12.dp)); content() }
+    }
 }

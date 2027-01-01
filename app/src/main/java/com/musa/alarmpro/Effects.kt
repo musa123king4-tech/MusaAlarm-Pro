@@ -8,9 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
 import android.media.Ringtone
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -22,18 +20,12 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
-import kotlin.math.PI
-import kotlin.math.sin
 
-/** مؤثرات الرنين: نغمات مولّدة، اهتزاز بأنماط، كشاف بإيقاعات. كلها قابلة للإيقاف الفوري. */
+/** مؤثرات الرنين: تسجيلات حقيقية مرخصة، اهتزاز بأنماط، كشاف بإيقاعات. */
 object Effects {
     private val handler = Handler(Looper.getMainLooper())
-    private var track: AudioTrack? = null
-    private var toneThread: Thread? = null
-    @Volatile private var playing = false
     private var systemRingtone: Ringtone? = null
     private var mediaPlayer: MediaPlayer? = null
-    private var sleepThread: Thread? = null
     @Volatile private var sleepPlaying = false
     private var torchOn = false
     private var torchRunnable: Runnable? = null
@@ -83,67 +75,54 @@ object Effects {
             } catch (e: Exception) { Stability.record(ctx, "نغمة النظام", e) }
             return
         }
-        playing = true
-        val startAt = System.currentTimeMillis()
-        toneThread = Thread {
+        // تسجيل حقيقي من res/raw (يُجلب وقت البناء) — بلا أي نغمة مولّدة
+        val rawId = if (melody.rawName.isEmpty()) 0 else
+            ctx.resources.getIdentifier(melody.rawName, "raw", ctx.packageName)
+        if (rawId != 0) {
             try {
-                val sampleRate = 44100
-                val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
-                )
-                val t = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder().setSampleRate(sampleRate)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
-                    )
-                    .setBufferSizeInBytes(maxOf(minBuf, sampleRate))
-                    .setTransferMode(AudioTrack.MODE_STREAM).build()
-                track = t; t.play()
-                var idx = 0
-                while (playing) {
-                    val freq = melody.notes[idx % melody.notes.size]
-                    idx++
+                mediaPlayer = MediaPlayer.create(ctx, rawId)?.apply {
+                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    isLooping = true
+                    val v = (volumePct / 100f).coerceIn(0.05f, 1f)
+                    setVolume(if (rampSec > 0) 0.05f else v, if (rampSec > 0) 0.05f else v)
+                    start()
                     handler.post { try { onBeat?.invoke() } catch (_: Exception) {} }
-                    val durMs = melody.tempoMs
-                    val samples = (sampleRate * durMs / 1000).toInt()
-                    val buf = ShortArray(samples)
-                    val rampFactor = if (rampSec <= 0) 1f else
-                        ((System.currentTimeMillis() - startAt) / (rampSec * 1000f)).coerceIn(0.05f, 1f)
-                    val vol = (volumePct / 100f) * rampFactor * 0.85f
-                    for (i in 0 until samples) {
-                        val env = when {
-                            i < samples * 0.08 -> i / (samples * 0.08f)
-                            i > samples * 0.75 -> (samples - i) / (samples * 0.25f)
-                            else -> 1f
+                    if (rampSec > 0) {
+                        var step = 0
+                        val r = object : Runnable {
+                            override fun run() {
+                                step++
+                                val f = (0.05f + (v - 0.05f) * step / 20f).coerceAtMost(v)
+                                try { setVolume(f, f) } catch (_: Exception) {}
+                                try { onBeat?.invoke() } catch (_: Exception) {}
+                                if (step < 20) handler.postDelayed(this, rampSec * 50L)
+                            }
                         }
-                        val v = sin(2 * PI * freq * i / sampleRate) * 0.8 +
-                            sin(2 * PI * freq * 2 * i / sampleRate) * 0.2
-                        buf[i] = (v * env * vol * Short.MAX_VALUE).toInt().toShort()
+                        handler.postDelayed(r, rampSec * 50L)
                     }
-                    if (!playing) break
-                    t.write(buf, 0, buf.size)
-                    // فجوة قصيرة بين النغمات
-                    val gap = ShortArray(sampleRate / 20)
-                    t.write(gap, 0, gap.size)
                 }
-                try { t.stop(); t.release() } catch (_: Exception) {}
-            } catch (e: Exception) { Stability.record(ctx, "توليد النغمة", e) }
-        }.apply { isDaemon = true; start() }
+                if (mediaPlayer != null) return
+            } catch (e: Exception) { Stability.record(ctx, "تشغيل التسجيل", e) }
+        }
+        // احتياط أخير حتى لا يصمت المنبه أبدًا: نغمة نظام الجهاز
+        try {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            systemRingtone = RingtoneManager.getRingtone(ctx, uri)?.apply {
+                audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                if (Build.VERSION.SDK_INT >= 28) isLooping = true
+                play()
+            }
+        } catch (e: Exception) { Stability.record(ctx, "احتياط نغمة النظام", e) }
     }
 
     fun stopMelody() {
-        playing = false
         try { systemRingtone?.stop() } catch (_: Exception) {}
         systemRingtone = null
         try { mediaPlayer?.stop(); mediaPlayer?.release() } catch (_: Exception) {}
         mediaPlayer = null
-        try { track?.pause(); track?.flush(); track?.stop(); track?.release() } catch (_: Exception) {}
-        track = null
     }
 
     fun previewMelody(ctx: Context, melody: Melody) {
@@ -210,7 +189,7 @@ object Effects {
                 true to 600L, false to 200L, true to 600L, false to 200L, true to 600L, false to 500L,
                 true to 200L, false to 200L, true to 200L, false to 200L, true to 200L, false to 1200L
             )
-            TorchMode.MUSIC -> listOf(true to 260L, false to 260L)
+            TorchMode.MUSIC -> listOf(true to 260L, false to 260L) // يومض مع الصوت
             else -> return
         }
         var i = 0
@@ -239,46 +218,28 @@ object Effects {
         handler.postDelayed({ stopTorch(ctx); stopVibrate(ctx) }, 60000)
     }
 
-    /** أصوات نوم مولّدة: مطر (ضجيج مرشح) وبحر (موجات بطيئة)، تطفي نفسها بعد مدة. */
+    /** أصوات نوم من نفس التسجيلات المرخصة (مطر/بحر)، تطفي نفسها بعد مدة. */
+    private var sleepPlayer: MediaPlayer? = null
     fun startSleepSound(ctx: Context, kind: String, minutes: Int) {
         stopSleepSound()
-        sleepPlaying = true
-        sleepThread = Thread {
-            try {
-                val sampleRate = 44100
-                val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                val t = AudioTrack.Builder()
-                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                    .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setBufferSizeInBytes(maxOf(minBuf, sampleRate))
-                    .setTransferMode(AudioTrack.MODE_STREAM).build()
-                t.play()
-                val rnd = java.util.Random()
-                var lp = 0.0
-                var sampleIdx = 0L
-                val endAt = System.currentTimeMillis() + minutes * 60000L
-                while (sleepPlaying && System.currentTimeMillis() < endAt) {
-                    val buf = ShortArray(sampleRate / 2)
-                    for (i in buf.indices) {
-                        val white = rnd.nextDouble() * 2 - 1
-                        lp += (if (kind == "sea") 0.02 else 0.12) * (white - lp)
-                        val wave = if (kind == "sea")
-                            0.45 + 0.55 * (0.5 + 0.5 * sin(2 * PI * sampleIdx / (sampleRate * 9.0)))
-                        else 0.8 + 0.2 * sin(2 * PI * sampleIdx / (sampleRate * 3.0))
-                        buf[i] = (lp * wave * 0.55 * Short.MAX_VALUE).toInt().toShort()
-                        sampleIdx++
-                    }
-                    t.write(buf, 0, buf.size)
-                }
-                try { t.stop(); t.release() } catch (_: Exception) {}
-            } catch (e: Exception) { Stability.record(ctx, "أصوات النوم", e) }
-        }.apply { isDaemon = true; start() }
+        val rawName = if (kind == "sea") "sea" else "rain"
+        val rawId = ctx.resources.getIdentifier(rawName, "raw", ctx.packageName)
+        if (rawId == 0) return
+        try {
+            sleepPlayer = MediaPlayer.create(ctx, rawId)?.apply {
+                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                isLooping = true; setVolume(0.6f, 0.6f); start()
+            }
+            sleepPlaying = sleepPlayer != null
+        } catch (e: Exception) { Stability.record(ctx, "أصوات النوم", e) }
         if (minutes > 0) handler.postDelayed({ stopSleepSound() }, minutes * 60000L)
     }
-    fun stopSleepSound() { sleepPlaying = false }
+    fun stopSleepSound() {
+        sleepPlaying = false
+        try { sleepPlayer?.stop(); sleepPlayer?.release() } catch (_: Exception) {}
+        sleepPlayer = null
+    }
     fun sleepPlayingNow() = sleepPlaying
 
     fun stopAll(ctx: Context) { stopMelody(); stopVibrate(ctx); stopTorch(ctx); onBeat = null }
@@ -314,7 +275,7 @@ object Notify {
         channels(ctx)
         val n = NotificationCompat.Builder(ctx, CH_INFO)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("🔦 منبهك بعد ${alarm.preAlertMin} دقيقة")
+            .setContentTitle(" منبهك بعد ${alarm.preAlertMin} دقيقة")
             .setContentText("${alarm.icon} ${alarm.label} • ${alarm.timeText()}")
             .setContentIntent(openApp(ctx)).setAutoCancel(true).build()
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(5001, n)
@@ -323,7 +284,7 @@ object Notify {
         channels(ctx)
         val n = NotificationCompat.Builder(ctx, CH_INFO)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("🌙 وقت النوم يا بطل")
+            .setContentTitle(" وقت النوم يا بطل")
             .setContentText(Phrases.bedtime.random())
             .setContentIntent(openApp(ctx)).setAutoCancel(true).build()
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(5002, n)

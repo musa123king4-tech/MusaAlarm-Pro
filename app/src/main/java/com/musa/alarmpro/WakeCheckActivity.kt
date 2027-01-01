@@ -37,7 +37,7 @@ class WakeCheckActivity : AppCompatActivity() {
                 setPadding(60, 60, 60, 60)
             }
             col.addView(TextView(this).apply {
-                text = "👀"; textSize = 90f; gravity = Gravity.CENTER
+                text = "؟"; textSize = 90f; gravity = Gravity.CENTER
             })
             col.addView(TextView(this).apply {
                 text = "صاحي يا موسى؟"; textSize = 36f; gravity = Gravity.CENTER
@@ -48,10 +48,10 @@ class WakeCheckActivity : AppCompatActivity() {
             }
             col.addView(countdown)
             col.addView(Button(this).apply {
-                text = "✅ صاحي ونشيط!"; textSize = 24f
+                text = " صاحي ونشيط!"; textSize = 24f
                 setOnClickListener {
                     answered = true
-                    Toast.makeText(this@WakeCheckActivity, "👑 عاش الأسطورة", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@WakeCheckActivity, " عاش الأسطورة", Toast.LENGTH_LONG).show()
                     finish()
                 }
             })
@@ -64,7 +64,7 @@ class WakeCheckActivity : AppCompatActivity() {
 
     private fun tick(alarmId: Long) {
         if (answered || isFinishing) return
-        countdown.text = "إذا ما رديت خلال $secondsLeft ثانية بيرجع المنبه يرن 🔔"
+        countdown.text = "إذا ما رديت خلال $secondsLeft ثانية بيرجع المنبه يرن "
         if (secondsLeft <= 0) {
             // ما رد: يرجع يرن من جديد
             val alarm = Store.get(this, alarmId)

@@ -44,6 +44,17 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Mosque
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -123,7 +134,7 @@ class EditorActivity : ComponentActivity() {
         alarm = Store.get(this, id)?.copy() ?: AlarmItem(
             hour = intent.getIntExtra("hour", 7), minute = intent.getIntExtra("minute", 0),
             label = intent.getStringExtra("label") ?: "استيقظ يا بطل",
-            icon = intent.getStringExtra("icon") ?: "⏰"
+            icon = intent.getStringExtra("icon") ?: "alarm"
         )
         setContent { EditorRoot() }
     }
@@ -137,7 +148,12 @@ class EditorActivity : ComponentActivity() {
         val baseTheme = remember { Themes.byId(Store.themeId(ctx)) }
         val custom = remember { Store.customAccent(ctx) }
         val theme = if (custom != 0) baseTheme.copy(accent = custom) else baseTheme
-        val palette = rememberPalette(theme, DayPhase.now())
+        val palette = rememberPalette(theme, DayPhase.now(),
+            runCatching { BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME),
+            LiveData.cachedWeather(ctx)?.kind ?: WeatherKind.UNKNOWN,
+            Store.int(ctx, "card_alpha", 35) / 100f,
+            runCatching { AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
+            Store.int(ctx, "orb_scale", 70) / 100f)
         val animationsOn = remember { Store.bool(ctx, "animations", true) }
         @Suppress("UNUSED_EXPRESSION") versionState.intValue // إعادة رسم بعد كل تعديل
         val a = alarm
@@ -146,8 +162,9 @@ class EditorActivity : ComponentActivity() {
         AlarmComposeTheme(palette) {
             Box(Modifier.fillMaxSize()) {
                 SkyBackground(palette, animationsOn)
+                Column(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                    Modifier.weight(1f).statusBarsPadding(),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
@@ -172,7 +189,7 @@ class EditorActivity : ComponentActivity() {
 
                     // ===== الوقت والاسم والأيقونة =====
                     item {
-                        SoftCard(palette) {
+                        CollapsibleCard(palette, Icons.Filled.Timer, "الوقت والاسم", "أساس المنبه", true) {
                             Box(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                                     .background(palette.primary.copy(alpha = 0.20f))
@@ -213,9 +230,23 @@ class EditorActivity : ComponentActivity() {
                             Text("الأيقونة", style = MaterialTheme.typography.titleMedium,
                                 color = palette.onSky)
                             Spacer(Modifier.height(8.dp))
-                            val icons = listOf("⏰", "🌅", "🕌", "🏫", "💪", "💊", "✈️", "🎮", "❤️", "🔥")
-                            WrapChips(palette, icons, selected = { a.icon == icons[it] }) { i ->
-                                a.icon = icons[i]; bump()
+                            val iconOptions = listOf(
+                                "alarm" to Icons.Filled.Alarm, "sunrise" to Icons.Filled.WbSunny,
+                                "prayer" to Icons.Filled.Mosque, "school" to Icons.Filled.School,
+                                "sport" to Icons.Filled.SportsSoccer, "medicine" to Icons.Filled.Medication,
+                                "travel" to Icons.Filled.Flight, "game" to Icons.Filled.SportsEsports,
+                                "heart" to Icons.Filled.Favorite, "fire" to Icons.Filled.LocalFireDepartment)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                iconOptions.forEach { (key, icon) ->
+                                    Box(Modifier.size(40.dp).clip(CircleShape)
+                                        .background(if (a.icon == key) palette.primary else palette.card)
+                                        .border(1.dp, palette.cardBorder, CircleShape)
+                                        .bounceClick { a.icon = key; bump() },
+                                        contentAlignment = Alignment.Center) {
+                                        Icon(icon, key, tint = Color.White,
+                                            modifier = Modifier.size(19.dp))
+                                    }
+                                }
                             }
                             Spacer(Modifier.height(6.dp))
                             SwitchRow(palette, "المنبه مفعّل", "", a.enabled) { v ->
@@ -226,9 +257,7 @@ class EditorActivity : ComponentActivity() {
 
                     // ===== التكرار =====
                     item {
-                        SoftCard(palette) {
-                            CardHead(palette, Icons.Filled.Repeat, "التكرار", "أيام الرنين")
-                            Spacer(Modifier.height(12.dp))
+                        CollapsibleCard(palette, Icons.Filled.Repeat, "التكرار", "أيام الرنين") {
                             val dayNames = listOf("أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت")
                             WrapChips(palette, dayNames,
                                 selected = { a.daysMask and (1 shl it) != 0 }) { i ->
@@ -276,15 +305,12 @@ class EditorActivity : ComponentActivity() {
 
                     // ===== النغمة والصوت =====
                     item {
-                        SoftCard(palette) {
-                            CardHead(palette, Icons.Filled.MusicNote, "النغمة والصوت",
-                                "اضغط أي نغمة لتجربتها")
-                            Spacer(Modifier.height(12.dp))
+                        CollapsibleCard(palette, Icons.Filled.MusicNote, "النغمة والصوت", "تسجيلات حقيقية بلا موسيقى، اضغط للتجربة") {
                             WrapChips(
                                 palette,
                                 Melody.values().map { m ->
                                     val locked = !Unlocks.melodyUnlocked(ctx, m)
-                                    if (locked) "🔒 ${cleanName(m.label)}" else cleanName(m.label)
+                                    cleanName(m.label) + if (locked) " (مقفل)" else ""
                                 },
                                 selected = { a.melody == Melody.values()[it] }
                             ) { i ->
@@ -380,10 +406,7 @@ class EditorActivity : ComponentActivity() {
 
                     // ===== الاهتزاز والكشاف =====
                     item {
-                        SoftCard(palette) {
-                            CardHead(palette, Icons.Filled.FlashOn, "الاهتزاز والكشاف",
-                                "اضغط أي نمط لتجربته")
-                            Spacer(Modifier.height(12.dp))
+                        CollapsibleCard(palette, Icons.Filled.FlashOn, "الاهتزاز والكشاف", "اضغط أي نمط لتجربته") {
                             Text("نمط الاهتزاز", style = MaterialTheme.typography.titleMedium,
                                 color = palette.onSky)
                             Spacer(Modifier.height(8.dp))
@@ -418,10 +441,7 @@ class EditorActivity : ComponentActivity() {
 
                     // ===== مهمة الإيقاف =====
                     item {
-                        SoftCard(palette) {
-                            CardHead(palette, Icons.Filled.TrackChanges, "مهمة الإيقاف",
-                                "ما يسكت إلا بعد إنجازها")
-                            Spacer(Modifier.height(6.dp))
+                        CollapsibleCard(palette, Icons.Filled.TrackChanges, "مهمة الإيقاف", "ما يسكت إلا بعد إنجازها") {
                             SwitchRow(palette, "عجلة الحظ", "مهمة عشوائية كل صباح",
                                 a.wheel) { v -> a.wheel = v; bump() }
                             Spacer(Modifier.height(8.dp))
@@ -517,10 +537,58 @@ class EditorActivity : ComponentActivity() {
                         }
                     }
 
+                    item {
+                        CollapsibleCard(palette, Icons.Filled.CalendarMonth, "الصلاة والأذكار",
+                            "ربط يومي وذكر بعد الإيقاف") {
+                            Text("منبه مربوط بصلاة", style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Spacer(Modifier.height(8.dp))
+                            val prayerOptions = listOf("" to "بدون") + PrayerTimes.names
+                            WrapChips(palette, prayerOptions.map { it.second },
+                                selected = { prayerOptions[it].first == a.prayerName }) { i ->
+                                a.prayerName = prayerOptions[i].first
+                                if (a.prayerName.isNotEmpty()) PrayerTimes.refresh(ctx) { bump() }
+                                bump()
+                            }
+                            if (a.prayerName.isNotEmpty()) {
+                                SliderRow(palette, "قبل/بعد الصلاة",
+                                    when {
+                                        a.prayerOffsetMin < 0 -> "قبل ${-a.prayerOffsetMin} دقيقة"
+                                        a.prayerOffsetMin > 0 -> "بعد ${a.prayerOffsetMin} دقيقة"
+                                        else -> "عند الأذان"
+                                    }, a.prayerOffsetMin, -60, 60, 5) { v ->
+                                    a.prayerOffsetMin = v; bump()
+                                }
+                                val trig = a.nextTrigger()
+                                Text(if (trig > 0) "الوقت المحسوب: " +
+                                    fmtTime(Calendar.getInstance().apply { timeInMillis = trig }
+                                        .get(Calendar.HOUR_OF_DAY),
+                                        Calendar.getInstance().apply { timeInMillis = trig }
+                                            .get(Calendar.MINUTE)) +
+                                    " • يتحدث يوميًا"
+                                    else "جارٍ جلب المواقيت…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.onSkyMuted)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text("أذكار بعد الإيقاف", style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Spacer(Modifier.height(8.dp))
+                            val adhkarOptions = listOf("" to "بدون", "morning" to "أذكار الصباح",
+                                "evening" to "أذكار المساء")
+                            WrapChips(palette, adhkarOptions.map { it.second },
+                                selected = { adhkarOptions[it].first == a.adhkarMode }) { i ->
+                                a.adhkarMode = adhkarOptions[i].first; bump()
+                            }
+                            Text(AdhkarStore.SOURCE,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onSkyMuted)
+                        }
+                    }
+
                     // ===== الغفوة والصحوة ومظهر الرنين =====
                     item {
-                        SoftCard(palette) {
-                            CardHead(palette, Icons.Filled.Snooze, "الغفوة والصحوة", "")
+                        CollapsibleCard(palette, Icons.Filled.Snooze, "الغفوة والصحوة", "ومظهر الرنين") {
                             SliderRow(palette, "مدة الغفوة", "${a.snoozeMin} دقيقة",
                                 a.snoozeMin, 1, 30) { v -> a.snoozeMin = v; bump() }
                             SliderRow(palette, "أقصى عدد غفوات", "${a.snoozeMax}",
@@ -549,76 +617,68 @@ class EditorActivity : ComponentActivity() {
                         }
                     }
 
-                    // ===== حفظ / تجربة / حذف =====
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PrimaryBtn(palette, "حفظ المنبه", Icons.Filled.Save) {
-                                if (a.label.isBlank()) a.label = "منبه"
-                                Store.upsert(ctx, a)
-                                Scheduler.schedule(ctx, a)
-                                val next = a.nextTrigger()
-                                Toast.makeText(
-                                    ctx,
-                                    if (next > 0) "تم الحفظ، يرن ${fmtRemaining(next - System.currentTimeMillis())}"
-                                    else "تم الحفظ",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                finish()
-                            }
-                            Button(
-                                onClick = {
-                                    val cal = Calendar.getInstance()
-                                        .apply { add(Calendar.MINUTE, 1) }
-                                    val test = a.copy(
-                                        id = System.currentTimeMillis() + 999,
-                                        label = a.label.ifBlank { "منبه تجريبي" },
-                                        hour = cal.get(Calendar.HOUR_OF_DAY),
-                                        minute = cal.get(Calendar.MINUTE),
-                                        daysMask = 0, oneShotDay = 0,
-                                        enabled = true, snoozeUsed = 0
-                                    )
-                                    Store.upsert(ctx, test)
-                                    Scheduler.schedule(ctx, test)
-                                    Toast.makeText(
-                                        ctx, "بيرن بعد دقيقة، اقفل الشاشة وجرّب",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = palette.primary.copy(alpha = 0.35f)
-                                ),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth().height(54.dp)
-                            ) {
-                                Icon(Icons.Filled.Timer, null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("تجربة: يرن بعد دقيقة",
-                                    style = MaterialTheme.typography.titleMedium)
-                            }
-                            if (!isNew) {
-                                Button(
-                                    onClick = {
-                                        Scheduler.cancel(ctx, a)
-                                        Store.delete(ctx, a.id)
-                                        Toast.makeText(ctx, "حُذف المنبه", Toast.LENGTH_SHORT).show()
-                                        finish()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFFF6B6B).copy(alpha = 0.85f)
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth().height(54.dp)
-                                ) {
-                                    Icon(Icons.Filled.Delete, null,
-                                        modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("حذف المنبه",
-                                        style = MaterialTheme.typography.titleMedium)
-                                }
-                            }
+                    if (!isNew) item {
+                        Button(
+                            onClick = {
+                                Scheduler.cancel(ctx, a); Store.delete(ctx, a.id)
+                                Toast.makeText(ctx, "حُذف المنبه", Toast.LENGTH_SHORT).show(); finish()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFF6B6B).copy(alpha = 0.85f)),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                        ) {
+                            Icon(Icons.Filled.Delete, null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("حذف المنبه", style = MaterialTheme.typography.titleMedium)
                         }
                     }
                     item { Spacer(Modifier.height(8.dp)) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().background(palette.top.copy(alpha = 0.92f))
+                        .navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (a.label.isBlank()) a.label = "منبه"
+                            Store.upsert(ctx, a); Scheduler.schedule(ctx, a)
+                            val next = a.nextTrigger()
+                            Toast.makeText(ctx,
+                                if (next > 0) "تم الحفظ، يرن ${fmtRemaining(next - System.currentTimeMillis())}"
+                                else "تم الحفظ", Toast.LENGTH_LONG).show()
+                            finish()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f).height(56.dp)
+                    ) {
+                        Icon(Icons.Filled.Save, null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp)); Text("حفظ")
+                    }
+                    Button(
+                        onClick = {
+                            val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }
+                            val test = a.copy(id = System.currentTimeMillis() + 999,
+                                label = a.label.ifBlank { "منبه تجريبي" },
+                                hour = cal.get(Calendar.HOUR_OF_DAY),
+                                minute = cal.get(Calendar.MINUTE),
+                                daysMask = 0, oneShotDay = 0, enabled = true, snoozeUsed = 0,
+                                prayerName = "")
+                            Store.upsert(ctx, test); Scheduler.schedule(ctx, test)
+                            Toast.makeText(ctx, "بيرن بعد دقيقة، اقفل الشاشة وجرّب",
+                                Toast.LENGTH_LONG).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f).height(56.dp)
+                    ) {
+                        Icon(Icons.Filled.Timer, null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp)); Text("تجربة")
+                    }
+                }
                 }
             }
         }
@@ -628,7 +688,7 @@ class EditorActivity : ComponentActivity() {
     @Composable
     private fun RingingThemeRow(palette: Palette, selectedId: String, onPick: (String) -> Unit) {
         androidx.compose.foundation.layout.FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // ثيم التطبيق
@@ -655,8 +715,10 @@ class EditorActivity : ComponentActivity() {
                 Text("ثيم التطبيق", style = MaterialTheme.typography.labelMedium,
                     color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
             }
+            val ctx = LocalContext.current
             Themes.all.forEach { t ->
                 val sel = selectedId == t.id
+                val locked = !Unlocks.themeUnlocked(ctx, t.id)
                 Column(
                     Modifier.width(76.dp).clip(RoundedCornerShape(16.dp))
                         .border(
@@ -664,7 +726,12 @@ class EditorActivity : ComponentActivity() {
                             if (sel) palette.accent else palette.cardBorder,
                             RoundedCornerShape(16.dp)
                         )
-                        .bounceClick { onPick(t.id) }
+                        .bounceClick {
+                            if (locked) Toast.makeText(ctx,
+                                "يفتح عند: ${Unlocks.themeReq[t.id]?.label}",
+                                Toast.LENGTH_LONG).show()
+                            else onPick(t.id)
+                        }
                         .padding(5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -677,6 +744,13 @@ class EditorActivity : ComponentActivity() {
                             Modifier.size(26.dp).clip(CircleShape)
                                 .border(3.dp, Color(t.accent), CircleShape)
                         )
+                        if (locked) {
+                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Lock, "مقفل", tint = Color.White,
+                                    modifier = Modifier.size(19.dp))
+                            }
+                        }
                         if (sel) {
                             Box(
                                 Modifier.align(Alignment.TopEnd).padding(3.dp)
@@ -691,6 +765,9 @@ class EditorActivity : ComponentActivity() {
                     Spacer(Modifier.height(5.dp))
                     Text(cleanName(t.name), style = MaterialTheme.typography.labelMedium,
                         color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
+                    if (locked) Text(Unlocks.themeReq[t.id]?.label ?: "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.onSkyMuted, textAlign = TextAlign.Center, maxLines = 2)
                 }
             }
         }

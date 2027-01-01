@@ -30,7 +30,7 @@ class NextAlarmWidget : AppWidgetProvider() {
             val next = Scheduler.nextAlarm(ctx)
             views.setTextViewText(
                 R.id.widget_body,
-                if (next == null) "لا منبهات مفعّلة 😴"
+                if (next == null) "لا منبهات مفعّلة "
                 else {
                     val (alarm, at) = next
                     val day = SimpleDateFormat("EEE", Locale("ar")).format(Date(at))

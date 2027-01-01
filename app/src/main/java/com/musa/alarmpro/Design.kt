@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -60,6 +61,12 @@ enum class DayPhase(val label: String, val top: Color, val bottom: Color, val or
 }
 
 /** ألوان التصميم: لون أساسي واحد ولون تمييز واحد من الثيم المختار + سماء الوقت. */
+enum class AppearanceMode(val label: String) {
+    SKY("سماء حية"), THEME("الثيم"), GLASS("زجاجي"), NEON("نيون"), MINIMAL("هادئ")
+}
+enum class BgMode(val label: String) { THEME("حسب الثيم"), WEATHER_TIME("حسب الطقس والوقت") }
+enum class WeatherKind(val label: String) { CLEAR("صحو"), CLOUDY("غيوم"), RAIN("مطر"), DUST("غبار"), UNKNOWN("الطقس") }
+
 data class Palette(
     val phase: DayPhase,
     val primary: Color,
@@ -67,33 +74,59 @@ data class Palette(
     val onSky: Color,
     val onSkyMuted: Color,
     val card: Color,
-    val cardBorder: Color
+    val cardBorder: Color,
+    val top: Color,
+    val bottom: Color,
+    val orb: Color,
+    val dark: Boolean,
+    val transparency: Float,
+    val appearance: AppearanceMode,
+    val weather: WeatherKind,
+    val orbScale: Float = 0.7f
 )
 
 @Composable
-fun rememberPalette(theme: AlarmTheme, phase: DayPhase): Palette = remember(theme.id, theme.accent, theme.accent2, phase) {
-    val onSky = if (phase.dark) Color.White else Color(0xFF14213D)
+fun rememberPalette(
+    theme: AlarmTheme, phase: DayPhase,
+    bgMode: BgMode = BgMode.WEATHER_TIME,
+    weather: WeatherKind = WeatherKind.UNKNOWN,
+    transparency: Float = 0.35f,
+    appearance: AppearanceMode = AppearanceMode.SKY, orbScale: Float = 0.7f
+): Palette = remember(theme.id, theme.accent, theme.accent2, phase, bgMode, weather, transparency, appearance, orbScale) {
+    val useSky = bgMode == BgMode.WEATHER_TIME || appearance == AppearanceMode.SKY
+    var top = if (useSky) phase.top else Color(theme.bg1)
+    var bottom = if (useSky) phase.bottom else Color(theme.bg2)
+    if (useSky) when (weather) {
+        WeatherKind.CLOUDY -> { top = Color(0xFF46566B); bottom = Color(0xFF8FA3B8) }
+        WeatherKind.RAIN -> { top = Color(0xFF1D2B3A); bottom = Color(0xFF3E5C76) }
+        WeatherKind.DUST -> { top = Color(0xFF6B4A2F); bottom = Color(0xFFC99A5B) }
+        else -> {}
+    }
+    if (appearance == AppearanceMode.MINIMAL) { top = Color(theme.bg1); bottom = Color(theme.bg1) }
+    val dark = appearance != AppearanceMode.MINIMAL && (if (useSky) phase.dark else theme.text == android.graphics.Color.WHITE)
+    val onSky = if (dark) Color.White else Color(0xFF14213D)
+    val alpha = transparency.coerceIn(0.05f, 0.85f)
+    val cardBase = if (appearance == AppearanceMode.GLASS || appearance == AppearanceMode.SKY) onSky else Color(theme.card)
     Palette(
-        phase = phase,
-        primary = Color(theme.accent),
-        accent = Color(theme.accent2),
-        onSky = onSky,
-        onSkyMuted = onSky.copy(alpha = 0.72f),
-        card = if (phase.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.72f),
-        cardBorder = onSky.copy(alpha = 0.10f)
+        phase = phase, primary = Color(theme.accent), accent = Color(theme.accent2),
+        onSky = onSky, onSkyMuted = onSky.copy(alpha = 0.86f),
+        card = cardBase.copy(alpha = if (appearance == AppearanceMode.NEON) 0.88f else alpha),
+        cardBorder = if (appearance == AppearanceMode.NEON) Color(theme.accent).copy(alpha = 0.75f) else onSky.copy(alpha = 0.22f),
+        top = top, bottom = bottom, orb = phase.orb, dark = dark,
+        transparency = alpha, appearance = appearance, weather = weather, orbScale = orbScale.coerceIn(0.35f, 2.2f)
     )
 }
 
 @Composable
 fun AlarmComposeTheme(palette: Palette, content: @Composable () -> Unit) {
-    val scheme = if (palette.phase.dark) darkColorScheme(
+    val scheme = if (palette.dark) darkColorScheme(
         primary = palette.primary, secondary = palette.accent,
-        onPrimary = Color.White, background = palette.phase.top,
+        onPrimary = Color.White, background = palette.top,
         surface = palette.card, onSurface = palette.onSky,
         onBackground = palette.onSky
     ) else lightColorScheme(
         primary = palette.primary, secondary = palette.accent,
-        onPrimary = Color.White, background = palette.phase.bottom,
+        onPrimary = Color.White, background = palette.bottom,
         surface = palette.card, onSurface = palette.onSky,
         onBackground = palette.onSky
     )
@@ -124,41 +157,67 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
         label = "drift"
     )
     val t = if (animationsOn) drift else 0.35f
-    Box(modifier.fillMaxSize().background(
-        Brush.verticalGradient(listOf(palette.phase.top, palette.phase.bottom))
+    Box(modifier.fillMaxSize().zIndex(-1f).background(
+        Brush.verticalGradient(listOf(palette.top, palette.bottom))
     )) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
             // مسار قوسي هادئ للشمس/القمر أعلى الشاشة
             val ang = PI * (0.15 + 0.55 * t)
             val cx = w * 0.5f + cos(ang).toFloat() * w * 0.42f
-            val cy = h * 0.30f - sin(ang).toFloat() * h * 0.20f
-            val r = w * 0.085f
+            val cy = h * 0.20f - sin(ang).toFloat() * h * 0.11f
+            val r = w * 0.045f * palette.orbScale
             // هالة ناعمة
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(palette.phase.orb.copy(alpha = 0.55f), Color.Transparent),
-                    center = Offset(cx, cy), radius = r * 3.4f
+                    listOf(palette.orb.copy(alpha = 0.38f), Color.Transparent),
+                    center = Offset(cx, cy), radius = r * 2.6f
                 ),
-                radius = r * 3.4f, center = Offset(cx, cy)
+                radius = r * 2.6f, center = Offset(cx, cy)
             )
             if (palette.phase.isSun) {
-                drawCircle(palette.phase.orb, r, Offset(cx, cy))
+                drawCircle(palette.orb, r, Offset(cx, cy))
                 drawCircle(Color.White.copy(alpha = 0.35f), r * 0.72f, Offset(cx - r * 0.18f, cy - r * 0.18f))
             } else {
                 // هلال: دائرة بلون القمر تقصّها دائرة بلون السماء
-                drawCircle(palette.phase.orb, r, Offset(cx, cy))
-                drawCircle(palette.phase.top.copy(alpha = 0.92f), r * 0.86f, Offset(cx + r * 0.42f, cy - r * 0.22f))
+                drawCircle(palette.orb, r, Offset(cx, cy))
+                drawCircle(palette.top.copy(alpha = 0.96f), r * 0.86f, Offset(cx + r * 0.42f, cy - r * 0.22f))
             }
             // تلال ناعمة أسفل الشاشة تمنح عمقًا دون إزعاج
-            val hill = palette.phase.top.copy(alpha = 0.35f)
+            val hill = palette.top.copy(alpha = 0.20f)
             val path = androidx.compose.ui.graphics.Path().apply {
                 moveTo(0f, h)
-                quadraticBezierTo(w * 0.25f, h * 0.86f, w * 0.55f, h * 0.93f)
-                quadraticBezierTo(w * 0.82f, h * 0.99f, w, h * 0.90f)
+                quadraticBezierTo(w * 0.25f, h * 0.94f, w * 0.55f, h * 0.97f)
+                quadraticBezierTo(w * 0.82f, h * 1.0f, w, h * 0.95f)
                 lineTo(w, h); close()
             }
             drawPath(path, hill)
+            // طقس مرسوم خلف المحتوى فقط
+            when (palette.weather) {
+                WeatherKind.CLOUDY, WeatherKind.RAIN -> {
+                    val cloud = Color.White.copy(alpha = if (palette.weather == WeatherKind.RAIN) 0.20f else 0.28f)
+                    listOf(0.22f to 0.13f, 0.68f to 0.09f, 0.86f to 0.18f).forEach { (x, y) ->
+                        drawCircle(cloud, w * 0.075f, Offset(w * x, h * y))
+                        drawCircle(cloud, w * 0.055f, Offset(w * (x + 0.07f), h * (y + 0.012f)))
+                    }
+                    if (palette.weather == WeatherKind.RAIN) repeat(34) { i ->
+                        val x = w * ((i * 37 % 100) / 100f); val y = h * (0.18f + (i * 53 % 55) / 100f)
+                        drawLine(Color(0xFFBFE6FF).copy(alpha = 0.35f), Offset(x, y), Offset(x - w * 0.012f, y + h * 0.035f), 2.5f)
+                    }
+                }
+                WeatherKind.DUST -> repeat(42) { i ->
+                    val x = w * ((i * 41 % 100) / 100f); val y = h * ((i * 29 % 80) / 100f)
+                    drawCircle(Color(0xFFFFD9A0).copy(alpha = 0.20f), 3f + (i % 4), Offset(x, y))
+                }
+                else -> {}
+            }
+            // تعتيم سفلي لتقوية تباين النصوص والأزرار
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = if (palette.dark) 0.42f else 0.16f)),
+                    startY = h * 0.52f, endY = h
+                ), size = size
+            )
         }
     }
 }
