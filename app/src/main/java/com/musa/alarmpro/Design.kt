@@ -76,7 +76,7 @@ data class Palette(
 )
 
 @Composable
-fun rememberPalette(theme: AlarmTheme, phase: DayPhase): Palette = remember(theme.id, phase) {
+fun rememberPalette(theme: AlarmTheme, phase: DayPhase): Palette = remember(theme.id, theme.accent, theme.accent2, phase) {
     val onSky = if (phase.dark) Color.White else Color(0xFF14213D)
     Palette(
         phase = phase,
