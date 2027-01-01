@@ -5,381 +5,94 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
-import android.view.Gravity
-import android.widget.Button
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.zxing.integration.android.IntentIntegrator
 import com.google.zxing.integration.android.IntentResult
 import java.io.File
 import java.util.Calendar
 
-/** محرر منبه كامل التخصيص مع معاينة فورية لكل إعداد. */
-class EditorActivity : AppCompatActivity() {
+/** محرر منبه كامل التخصيص بـCompose، مع معاينة فورية لكل إعداد. */
+class EditorActivity : ComponentActivity() {
     private lateinit var alarm: AlarmItem
-    private lateinit var ui: Ui
-    private lateinit var theme: AlarmTheme
     private var recorder: MediaRecorder? = null
-    private var recording = false
+    private val recordingState = mutableStateOf(false)
+    private val versionState = mutableIntStateOf(0)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        theme = Themes.byId(Store.themeId(this))
-        ui = Ui(this, theme)
-        val id = intent.getLongExtra("alarm_id", -1)
-        alarm = Store.get(this, id)?.copy() ?: AlarmItem(
-            hour = intent.getIntExtra("hour", 7), minute = intent.getIntExtra("minute", 0),
-            label = intent.getStringExtra("label") ?: "استيقظ يا بطل",
-            icon = intent.getStringExtra("icon") ?: "⏰"
-        )
-        build()
-    }
-
-    private fun chipsRow(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) =
-        ui.chipsWrap(options, onPick)
-
-    private fun build() {
-        val root = FrameLayout(this)
-        root.addView(AnimatedBackgroundView(this).apply {
-            theme = this@EditorActivity.theme; style = Store.bgStyle(this@EditorActivity)
-            animationsOn = Store.bool(this@EditorActivity, "animations", true)
-            density = Store.int(this@EditorActivity, "density", 50)
-        }, FrameLayout.LayoutParams(-1, -1))
-        val scroll = ScrollView(this)
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(18f), 0, ui.dp(40f))
-        }
-        col.addView(ui.section(if (Store.get(this, alarm.id) == null) "⏰ منبه جديد" else "✏️ تعديل المنبه"))
-
-        // الوقت والاسم والأيقونة
-        val basic = ui.card()
-        val timeBtn = ui.button("🕐 ${alarm.timeText()}", true) {
-            TimePickerDialog(this, { _, h, m -> alarm.hour = h; alarm.minute = m; build() },
-                alarm.hour, alarm.minute, false).show()
-        }
-        timeBtn.textSize = 30f
-        basic.addView(timeBtn)
-        val labelInput = EditText(this).apply {
-            setText(alarm.label); hint = "اسم المنبه"; textSize = 19f; setTextColor(theme.text)
-        }
-        basic.addView(labelInput)
-        basic.addView(ui.sub("الأيقونة:"))
-        basic.addView(chipsRow(listOf("⏰", "🌅", "🕌", "🏫", "💪", "💊", "✈️", "🎮", "❤️", "🔥")
-            .map { it to (alarm.icon == it) }) { i ->
-            alarm.icon = listOf("⏰", "🌅", "🕌", "🏫", "💪", "💊", "✈️", "🎮", "❤️", "🔥")[i]; build()
-        })
-        val noteInput = EditText(this).apply {
-            setText(alarm.note); hint = "ملاحظة تظهر عند الرنين (اختياري)"; setTextColor(theme.text)
-        }
-        basic.addView(noteInput)
-        basic.addView(ui.switchRow("المنبه مفعّل", "", alarm.enabled) { alarm.enabled = it })
-        col.addView(basic)
-
-        // التكرار
-        val repeat = ui.card()
-        repeat.addView(ui.title("🔁 التكرار"))
-        val dayNames = listOf("أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت")
-        repeat.addView(chipsRow(dayNames.mapIndexed { i, n -> n to (alarm.daysMask and (1 shl i) != 0) }) { i ->
-            alarm.daysMask = alarm.daysMask xor (1 shl i)
-            if (alarm.daysMask != 0) alarm.oneShotDay = 0
-            build()
-        })
-        repeat.addView(chipsRow(listOf(
-            "مرة واحدة" to (alarm.daysMask == 0 && alarm.oneShotDay == 0L),
-            "كل يوم" to (alarm.daysMask == 0b1111111),
-            "أيام الدوام" to (alarm.daysMask == 0b0111110)
-        )) { i ->
-            when (i) {
-                0 -> { alarm.daysMask = 0; alarm.oneShotDay = 0 }
-                1 -> alarm.daysMask = 0b1111111
-                2 -> alarm.daysMask = 0b0111110
-            }
-            build()
-        })
-        repeat.addView(ui.button("📅 تاريخ مرة واحدة" +
-            if (alarm.oneShotDay > 0) " (محدد)" else "") {
-            val cal = Calendar.getInstance()
-            DatePickerDialog(this, { _, y, m, d ->
-                val c = Calendar.getInstance().apply { clear(); set(y, m, d) }
-                alarm.oneShotDay = c.timeInMillis / 86400000L
-                alarm.daysMask = 0
-                Toast.makeText(this, "تم تحديد التاريخ 📅", Toast.LENGTH_SHORT).show()
-                build()
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-        })
-        col.addView(repeat)
-
-        // الصوت
-        val sound = ui.card()
-        sound.addView(ui.title("🎵 النغمة والصوت"))
-        sound.addView(chipsRow(Melody.values().map { m ->
-            val locked = !Unlocks.melodyUnlocked(this, m)
-            (if (locked) "🔒 ${m.label}" else m.label) to (alarm.melody == m)
-        }) { i ->
-            val m = Melody.values()[i]
-            if (!Unlocks.melodyUnlocked(this, m)) {
-                Toast.makeText(this, "🔒 تفتح عند: ${Unlocks.melodyReq[m]?.label}", Toast.LENGTH_LONG).show()
-            } else {
-                alarm.melody = m
-                if (m == Melody.CUSTOM && alarm.customAudioUri.isEmpty()) {
-                    Toast.makeText(this, "سجّل صوتك أو اختر مقطعًا أولًا 🎙️", Toast.LENGTH_LONG).show()
-                } else Effects.previewMelody(this, m)
-                build()
-            }
-        })
-        sound.addView(ui.button(if (recording) "⏹️ إيقاف التسجيل" else "🎙️ سجّل صوتك كنغمة") {
-            if (recording) stopRecording() else startRecording()
-        })
-        sound.addView(ui.button("🎧 اختر مقطعًا صوتيًا من الجوال") { pickAudio() })
-        if (alarm.customAudioUri.isNotEmpty()) {
-            sound.addView(ui.sub("الصوت الخاص جاهز ✅"))
-            sound.addView(ui.button("▶️ تجربة الصوت الخاص") {
-                Effects.startMelody(this, Melody.CUSTOM, alarm.volume, 0, alarm.customAudioUri)
-                android.os.Handler(mainLooper).postDelayed({ Effects.stopMelody() }, 4000)
-            })
-        }
-        sound.addView(ui.sliderRow("مستوى الصوت", "${alarm.volume}%", alarm.volume, 100) { v ->
-            alarm.volume = v; build()
-        })
-        sound.addView(ui.sliderRow("تدرّج الصوت", "${alarm.rampSec} ثانية", alarm.rampSec, 120) { v ->
-            alarm.rampSec = v; build()
-        })
-        sound.addView(ui.switchRow("قراءة صوتية TTS", "ينطق اسم المنبه وعبارة تحفيزية", alarm.tts) { alarm.tts = it })
-        col.addView(sound)
-
-        // الاهتزاز والكشاف
-        val fx = ui.card()
-        fx.addView(ui.title("📳 الاهتزاز والكشاف 🔦"))
-        fx.addView(ui.sub("نمط الاهتزاز (اضغط للتجربة):"))
-        fx.addView(chipsRow(VibratePattern.values().map { it.label to (alarm.vibrate == it) }) { i ->
-            alarm.vibrate = VibratePattern.values()[i]
-            Effects.previewVibrate(this, alarm.vibrate); build()
-        })
-        fx.addView(ui.sub("الكشاف أثناء الرنين (اضغط للتجربة):"))
-        fx.addView(chipsRow(TorchMode.values().map { it.label to (alarm.torch == it) }) { i ->
-            alarm.torch = TorchMode.values()[i]
-            Effects.previewTorch(this, alarm.torch); build()
-        })
-        fx.addView(ui.sliderRow("تنبيه قبل المنبه (كشاف+اهتزاز)", "${alarm.preAlertMin} دقيقة",
-            alarm.preAlertMin, 30) { v -> alarm.preAlertMin = v; build() })
-        fx.addView(ui.sliderRow("شروق تدريجي بإضاءة الشاشة", "${alarm.sunriseMin} دقيقة",
-            alarm.sunriseMin, 30) { v -> alarm.sunriseMin = v; build() })
-        col.addView(fx)
-
-        // مهمة الإيقاف + عجلة الحظ
-        val task = ui.card()
-        task.addView(ui.title("🎯 مهمة الإيقاف"))
-        task.addView(ui.switchRow("🎡 عجلة الحظ", "تختار مهمة عشوائية كل صباح بأنميشن", alarm.wheel) {
-            alarm.wheel = it; build()
-        })
-        task.addView(chipsRow(TaskType.values().map { "${it.icon} ${it.label}" to (alarm.task == it) }) { i ->
-            alarm.task = TaskType.values()[i]; build()
-        })
-        when (alarm.task) {
-            TaskType.MATH -> {
-                task.addView(ui.sub("مستوى المسائل:"))
-                task.addView(chipsRow(listOf("سهل", "متوسط", "صعب", "أسطوري")
-                    .mapIndexed { i, n -> n to (alarm.taskLevel == i + 1) }) { i ->
-                    alarm.taskLevel = i + 1; build()
-                })
-                task.addView(ui.sliderRow("عدد المسائل", "${alarm.taskCount}", alarm.taskCount, 10) { v ->
-                    alarm.taskCount = v.coerceAtLeast(1); build()
-                })
-            }
-            TaskType.PHRASE -> {
-                val phraseInput = EditText(this).apply {
-                    setText(alarm.phrase); hint = "العبارة المطلوب كتابتها"; setTextColor(theme.text)
-                }
-                phraseInput.setOnFocusChangeListener { _, has ->
-                    if (!has) alarm.phrase = phraseInput.text.toString()
-                }
-                task.addView(phraseInput)
-                task.addView(ui.button("حفظ العبارة") {
-                    alarm.phrase = phraseInput.text.toString()
-                    Toast.makeText(this, "تم ✅", Toast.LENGTH_SHORT).show()
-                })
-            }
-            TaskType.SHAKE -> task.addView(ui.sliderRow("عدد الهزات", "${alarm.shakeCount}",
-                alarm.shakeCount, 60) { v -> alarm.shakeCount = v.coerceAtLeast(3); build() })
-            TaskType.STEPS -> {
-                task.addView(ui.sliderRow("عدد الخطوات", "${alarm.stepsGoal}",
-                    alarm.stepsGoal, 100) { v -> alarm.stepsGoal = v.coerceAtLeast(5); build() })
-                task.addView(ui.sub("يحتاج إذن النشاط البدني، وإن لم يدعم الجهاز حساس الخطوات يُعدّ الهز بديلًا."))
-                task.addView(ui.button("طلب إذن النشاط البدني 🚶") { requestActivityPermission() })
-            }
-            TaskType.QR -> {
-                task.addView(ui.sub(
-                    if (alarm.qrCode.isEmpty()) "امسح رمزًا في المطبخ أو الحمام مرة واحدة للتسجيل، وعند الرنين لن يسكت إلا بمسح نفس الرمز."
-                    else "الرمز مسجل ✅ عند الرنين امسح نفس الرمز لإيقاف المنبه."
-                ))
-                task.addView(ui.button("📷 مسح رمز للتسجيل") { launchRegisterScan() })
-                if (alarm.qrCode.isNotEmpty()) task.addView(ui.button("🗑️ حذف الرمز المسجل") {
-                    alarm.qrCode = ""; build()
-                })
-            }
-            TaskType.MEMORY -> {
-                task.addView(ui.sub("طول تسلسل الألوان بحسب المستوى:"))
-                task.addView(chipsRow(listOf("قصير", "متوسط", "طويل", "أسطوري")
-                    .mapIndexed { i, n -> n to (alarm.taskLevel == i + 1) }) { i ->
-                    alarm.taskLevel = i + 1; build()
-                })
-            }
-            TaskType.NONE -> task.addView(ui.sub("يُطفأ بزر الإيقاف مباشرة."))
-        }
-        col.addView(task)
-
-        // الغفوة وتأكيد الصحوة والإيقاف التلقائي
-        val more = ui.card()
-        more.addView(ui.title("😴 الغفوة والصحوة"))
-        more.addView(ui.sliderRow("مدة الغفوة", "${alarm.snoozeMin} دقيقة", alarm.snoozeMin, 30) { v ->
-            alarm.snoozeMin = v.coerceAtLeast(1); build()
-        })
-        more.addView(ui.sliderRow("أقصى عدد غفوات", "${alarm.snoozeMax}", alarm.snoozeMax, 10) { v ->
-            alarm.snoozeMax = v; build()
-        })
-        more.addView(ui.sliderRow("تأكيد الصحوة بعد الإيقاف", if (alarm.wakeCheckMin == 0) "مطفأ" else "${alarm.wakeCheckMin} دقيقة",
-            alarm.wakeCheckMin, 30) { v -> alarm.wakeCheckMin = v; build() })
-        more.addView(ui.sub("بعد الإيقاف يسألك «صاحي؟» وإن لم ترد خلال دقيقتين يرجع يرن."))
-        more.addView(ui.sliderRow("إيقاف تلقائي بعد", "${alarm.autoStopMin} دقيقة", alarm.autoStopMin, 30) { v ->
-            alarm.autoStopMin = v.coerceAtLeast(1); build()
-        })
-        more.addView(ui.sub("مظهر شاشة الرنين لهذا المنبه:"))
-        more.addView(chipsRow(listOf("ثيم التطبيق" to alarm.themeId.isEmpty()) +
-            Themes.all.map { it.name to (alarm.themeId == it.id) }) { i ->
-            alarm.themeId = if (i == 0) "" else Themes.all[i - 1].id; build()
-        })
-        col.addView(more)
-
-        // حفظ / تجربة / حذف
-        val actions = ui.card()
-        actions.addView(ui.button("💾 حفظ المنبه", true) {
-            alarm.label = labelInput.text.toString().ifBlank { "منبه" }
-            alarm.note = noteInput.text.toString()
-            Store.upsert(this, alarm)
-            Scheduler.schedule(this, alarm)
-            val next = alarm.nextTrigger()
-            Toast.makeText(this,
-                if (next > 0) "تم الحفظ ✅ يرن بعد ${formatRemaining(next - System.currentTimeMillis())}"
-                else "تم الحفظ ✅", Toast.LENGTH_LONG).show()
-            finish()
-        })
-        actions.addView(ui.button("🧪 تجربة: يرن بعد دقيقة بنفس المسار الحقيقي") {
-            alarm.label = labelInput.text.toString().ifBlank { "منبه تجريبي" }
-            alarm.note = noteInput.text.toString()
-            val test = alarm.copy(
-                id = System.currentTimeMillis() + 999,
-                hour = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }.get(Calendar.HOUR_OF_DAY),
-                minute = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }.get(Calendar.MINUTE),
-                daysMask = 0, oneShotDay = 0, enabled = true, snoozeUsed = 0
-            )
-            Store.upsert(this, test)
-            Scheduler.schedule(this, test)
-            Toast.makeText(this, "🧪 بيرن بعد دقيقة، اقفل الشاشة وجرّب", Toast.LENGTH_LONG).show()
-        })
-        if (Store.get(this, alarm.id) != null) {
-            actions.addView(ui.button("🗑️ حذف المنبه") {
-                Scheduler.cancel(this, alarm)
-                Store.delete(this, alarm.id)
-                Toast.makeText(this, "حُذف المنبه", Toast.LENGTH_SHORT).show()
-                finish()
-            })
-        }
-        col.addView(actions)
-        scroll.addView(col)
-        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
-    }
-
-    private fun formatRemaining(ms: Long): String {
-        val min = ms / 60000
-        return when {
-            min < 60 -> "$min دقيقة"
-            min < 1440 -> "${min / 60} ساعة و${min % 60} دقيقة"
-            else -> "${min / 1440} يوم و${(min % 1440) / 60} ساعة"
-        }
-    }
-
-    private fun requestActivityPermission() {
-        if (Build.VERSION.SDK_INT >= 29 &&
-            checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 7002)
-        } else Toast.makeText(this, "الإذن ممنوح ✅", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun launchRegisterScan() {
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 7001)
-            Toast.makeText(this, "نحتاج إذن الكاميرا لمسح الرمز 📷", Toast.LENGTH_LONG).show()
-            return
-        }
-        IntentIntegrator(this).apply {
-            setDesiredBarcodeFormats(IntentIntegrator.ALL_CODE_TYPES)
-            setPrompt("امسح رمز المطبخ/الحمام للتسجيل")
-            setBeepEnabled(true); setOrientationLocked(false)
-            initiateScan()
-        }
-    }
-
-    private fun startRecording() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7003)
-            Toast.makeText(this, "نحتاج إذن الميكروفون لتسجيل صوتك 🎙️", Toast.LENGTH_LONG).show()
-            return
-        }
-        try {
-            val file = File(filesDir, "voice_${alarm.id}.m4a")
-            recorder = (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()).apply {
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setOutputFile(file.absolutePath)
-                prepare(); start()
-            }
-            recording = true
-            Toast.makeText(this, "🎙️ يسجل… اضغط إيقاف التسجيل عند الانتهاء", Toast.LENGTH_LONG).show()
-            build()
-        } catch (e: Exception) {
-            Stability.record(this, "تسجيل الصوت", e)
-            Toast.makeText(this, "تعذّر التسجيل", Toast.LENGTH_SHORT).show()
-        }
-    }
-    private fun stopRecording() {
-        try {
-            recorder?.stop(); recorder?.release()
-        } catch (_: Exception) {}
-        recorder = null; recording = false
-        val file = File(filesDir, "voice_${alarm.id}.m4a")
-        if (file.exists() && file.length() > 0) {
-            alarm.customAudioUri = Uri.fromFile(file).toString()
-            alarm.melody = Melody.CUSTOM
-            Toast.makeText(this, "تم تسجيل صوتك ✅", Toast.LENGTH_LONG).show()
-        }
-        build()
-    }
-
-    private fun pickAudio() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }
-        startActivityForResult(intent, 7004)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == 7004 && resultCode == RESULT_OK) {
-            val uri = data?.data
+    private val pickAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uri = result.data?.data
             if (uri != null) {
                 try {
                     contentResolver.takePersistableUriPermission(
@@ -397,20 +110,673 @@ class EditorActivity : AppCompatActivity() {
                         }
                     }
                 } catch (_: Exception) {}
-                Toast.makeText(this, "تم اختيار: $name ✅", Toast.LENGTH_LONG).show()
-                build()
+                Toast.makeText(this, "تم اختيار: $name", Toast.LENGTH_LONG).show()
+                bump()
             }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val id = intent.getLongExtra("alarm_id", -1)
+        alarm = Store.get(this, id)?.copy() ?: AlarmItem(
+            hour = intent.getIntExtra("hour", 7), minute = intent.getIntExtra("minute", 0),
+            label = intent.getStringExtra("label") ?: "استيقظ يا بطل",
+            icon = intent.getStringExtra("icon") ?: "⏰"
+        )
+        setContent { EditorRoot() }
+    }
+
+    private fun bump() { versionState.intValue++ }
+
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    @Composable
+    private fun EditorRoot() {
+        val ctx = LocalContext.current
+        val baseTheme = remember { Themes.byId(Store.themeId(ctx)) }
+        val custom = remember { Store.customAccent(ctx) }
+        val theme = if (custom != 0) baseTheme.copy(accent = custom) else baseTheme
+        val palette = rememberPalette(theme, DayPhase.now())
+        val animationsOn = remember { Store.bool(ctx, "animations", true) }
+        @Suppress("UNUSED_EXPRESSION") versionState.intValue // إعادة رسم بعد كل تعديل
+        val a = alarm
+        val isNew = Store.get(ctx, a.id) == null
+
+        AlarmComposeTheme(palette) {
+            Box(Modifier.fillMaxSize()) {
+                SkyBackground(palette, animationsOn)
+                LazyColumn(
+                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { finish() }) {
+                                Icon(Icons.Filled.ArrowBack, "رجوع", tint = palette.onSky)
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Column {
+                                Text(
+                                    if (isNew) "منبه جديد" else "تعديل المنبه",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = palette.onSky
+                                )
+                                Text("خصّصه على كيفك، كل تغيير يُجرَّب فورًا",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.onSkyMuted)
+                            }
+                        }
+                    }
+
+                    // ===== الوقت والاسم والأيقونة =====
+                    item {
+                        SoftCard(palette) {
+                            Box(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                    .background(palette.primary.copy(alpha = 0.20f))
+                                    .bounceClick {
+                                        TimePickerDialog(ctx, { _, h, m ->
+                                            a.hour = h; a.minute = m; bump()
+                                        }, a.hour, a.minute, false).show()
+                                    }
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(fmtTime(a.hour, a.minute),
+                                    style = MaterialTheme.typography.displayLarge
+                                        .copy(fontSize = 48.sp),
+                                    color = palette.onSky)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            var label by remember(a.id) { mutableStateOf(a.label) }
+                            OutlinedTextField(
+                                value = label,
+                                onValueChange = { label = it; a.label = it },
+                                label = { Text("اسم المنبه") }, singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = fieldColors(palette),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            var note by remember(a.id) { mutableStateOf(a.note) }
+                            OutlinedTextField(
+                                value = note,
+                                onValueChange = { note = it; a.note = it },
+                                label = { Text("ملاحظة عند الرنين (اختياري)") },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = fieldColors(palette),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text("الأيقونة", style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Spacer(Modifier.height(8.dp))
+                            val icons = listOf("⏰", "🌅", "🕌", "🏫", "💪", "💊", "✈️", "🎮", "❤️", "🔥")
+                            WrapChips(palette, icons, selected = { a.icon == icons[it] }) { i ->
+                                a.icon = icons[i]; bump()
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            SwitchRow(palette, "المنبه مفعّل", "", a.enabled) { v ->
+                                a.enabled = v; bump()
+                            }
+                        }
+                    }
+
+                    // ===== التكرار =====
+                    item {
+                        SoftCard(palette) {
+                            CardHead(palette, Icons.Filled.Repeat, "التكرار", "أيام الرنين")
+                            Spacer(Modifier.height(12.dp))
+                            val dayNames = listOf("أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت")
+                            WrapChips(palette, dayNames,
+                                selected = { a.daysMask and (1 shl it) != 0 }) { i ->
+                                a.daysMask = a.daysMask xor (1 shl i)
+                                if (a.daysMask != 0) a.oneShotDay = 0
+                                bump()
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            WrapChips(
+                                palette,
+                                listOf("مرة واحدة", "كل يوم", "أيام الدوام"),
+                                selected = { i ->
+                                    when (i) {
+                                        0 -> a.daysMask == 0 && a.oneShotDay == 0L
+                                        1 -> a.daysMask == 0b1111111
+                                        else -> a.daysMask == 0b0111110
+                                    }
+                                }
+                            ) { i ->
+                                when (i) {
+                                    0 -> { a.daysMask = 0; a.oneShotDay = 0 }
+                                    1 -> a.daysMask = 0b1111111
+                                    2 -> a.daysMask = 0b0111110
+                                }
+                                bump()
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            PrimaryBtn(
+                                palette,
+                                "تاريخ مرة واحدة" + if (a.oneShotDay > 0) " (محدد)" else "",
+                                Icons.Filled.CalendarMonth
+                            ) {
+                                val cal = Calendar.getInstance()
+                                DatePickerDialog(ctx, { _, y, m, d ->
+                                    val c = Calendar.getInstance().apply { clear(); set(y, m, d) }
+                                    a.oneShotDay = c.timeInMillis / 86400000L
+                                    a.daysMask = 0
+                                    Toast.makeText(ctx, "تم تحديد التاريخ", Toast.LENGTH_SHORT).show()
+                                    bump()
+                                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH),
+                                    cal.get(Calendar.DAY_OF_MONTH)).show()
+                            }
+                        }
+                    }
+
+                    // ===== النغمة والصوت =====
+                    item {
+                        SoftCard(palette) {
+                            CardHead(palette, Icons.Filled.MusicNote, "النغمة والصوت",
+                                "اضغط أي نغمة لتجربتها")
+                            Spacer(Modifier.height(12.dp))
+                            WrapChips(
+                                palette,
+                                Melody.values().map { m ->
+                                    val locked = !Unlocks.melodyUnlocked(ctx, m)
+                                    if (locked) "🔒 ${cleanName(m.label)}" else cleanName(m.label)
+                                },
+                                selected = { a.melody == Melody.values()[it] }
+                            ) { i ->
+                                val m = Melody.values()[i]
+                                if (!Unlocks.melodyUnlocked(ctx, m)) {
+                                    Toast.makeText(
+                                        ctx, "تفتح عند: ${Unlocks.melodyReq[m]?.label}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    a.melody = m
+                                    if (m == Melody.CUSTOM && a.customAudioUri.isEmpty()) {
+                                        Toast.makeText(
+                                            ctx, "سجّل صوتك أو اختر مقطعًا أولًا",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else Effects.previewMelody(ctx, m)
+                                    bump()
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        if (recordingState.value) stopRecording()
+                                        else startRecording()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primary.copy(alpha = 0.35f)
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f).height(50.dp)
+                                ) {
+                                    Icon(
+                                        if (recordingState.value) Icons.Filled.Stop
+                                        else Icons.Filled.Mic, null,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (recordingState.value) "إيقاف التسجيل"
+                                        else "سجّل صوتك")
+                                }
+                                Button(
+                                    onClick = { pickAudio() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primary.copy(alpha = 0.35f)
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f).height(50.dp)
+                                ) {
+                                    Icon(Icons.Filled.Audiotrack, null,
+                                        modifier = Modifier.size(19.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("اختر مقطعًا")
+                                }
+                            }
+                            if (a.customAudioUri.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Check, null, tint = palette.accent,
+                                        modifier = Modifier.size(19.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("الصوت الخاص جاهز",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = palette.onSky, modifier = Modifier.weight(1f))
+                                    Button(
+                                        onClick = {
+                                            Effects.startMelody(ctx, Melody.CUSTOM, a.volume, 0,
+                                                a.customAudioUri)
+                                            Handler(Looper.getMainLooper())
+                                                .postDelayed({ Effects.stopMelody() }, 4000)
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.primary
+                                        ),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Filled.PlayArrow, null,
+                                            modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("تجربة")
+                                    }
+                                }
+                            }
+                            SliderRow(palette, "مستوى الصوت", "${a.volume}٪",
+                                a.volume, 10, 100, 5) { v -> a.volume = v; bump() }
+                            SliderRow(palette, "تدرّج الصوت", "${a.rampSec} ثانية",
+                                a.rampSec, 0, 120, 5) { v -> a.rampSec = v; bump() }
+                            SwitchRow(palette, "قراءة صوتية", "ينطق اسم المنبه وعبارة تحفيزية",
+                                a.tts) { v -> a.tts = v; bump() }
+                        }
+                    }
+
+                    // ===== الاهتزاز والكشاف =====
+                    item {
+                        SoftCard(palette) {
+                            CardHead(palette, Icons.Filled.FlashOn, "الاهتزاز والكشاف",
+                                "اضغط أي نمط لتجربته")
+                            Spacer(Modifier.height(12.dp))
+                            Text("نمط الاهتزاز", style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Spacer(Modifier.height(8.dp))
+                            WrapChips(
+                                palette,
+                                VibratePattern.values().map { it.label },
+                                selected = { a.vibrate == VibratePattern.values()[it] }
+                            ) { i ->
+                                a.vibrate = VibratePattern.values()[i]
+                                Effects.previewVibrate(ctx, a.vibrate); bump()
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text("الكشاف أثناء الرنين",
+                                style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+                            Spacer(Modifier.height(8.dp))
+                            WrapChips(
+                                palette,
+                                TorchMode.values().map { it.label },
+                                selected = { a.torch == TorchMode.values()[it] }
+                            ) { i ->
+                                a.torch = TorchMode.values()[i]
+                                Effects.previewTorch(ctx, a.torch); bump()
+                            }
+                            SliderRow(palette, "تنبيه قبل المنبه (كشاف واهتزاز)",
+                                if (a.preAlertMin == 0) "مطفأ" else "${a.preAlertMin} دقيقة",
+                                a.preAlertMin, 0, 30) { v -> a.preAlertMin = v; bump() }
+                            SliderRow(palette, "شروق تدريجي بإضاءة الشاشة",
+                                if (a.sunriseMin == 0) "مطفأ" else "${a.sunriseMin} دقيقة",
+                                a.sunriseMin, 0, 30) { v -> a.sunriseMin = v; bump() }
+                        }
+                    }
+
+                    // ===== مهمة الإيقاف =====
+                    item {
+                        SoftCard(palette) {
+                            CardHead(palette, Icons.Filled.TrackChanges, "مهمة الإيقاف",
+                                "ما يسكت إلا بعد إنجازها")
+                            Spacer(Modifier.height(6.dp))
+                            SwitchRow(palette, "عجلة الحظ", "مهمة عشوائية كل صباح",
+                                a.wheel) { v -> a.wheel = v; bump() }
+                            Spacer(Modifier.height(8.dp))
+                            WrapChips(
+                                palette,
+                                TaskType.values().map { it.label },
+                                selected = { a.task == TaskType.values()[it] }
+                            ) { i -> a.task = TaskType.values()[i]; bump() }
+                            Spacer(Modifier.height(12.dp))
+                            when (a.task) {
+                                TaskType.MATH -> {
+                                    Text("مستوى المسائل",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = palette.onSky)
+                                    Spacer(Modifier.height(8.dp))
+                                    WrapChips(
+                                        palette,
+                                        listOf("سهل", "متوسط", "صعب", "أسطوري"),
+                                        selected = { a.taskLevel == it + 1 }
+                                    ) { i -> a.taskLevel = i + 1; bump() }
+                                    SliderRow(palette, "عدد المسائل", "${a.taskCount}",
+                                        a.taskCount, 1, 10) { v -> a.taskCount = v; bump() }
+                                }
+                                TaskType.PHRASE -> {
+                                    var phrase by remember(a.id) { mutableStateOf(a.phrase) }
+                                    OutlinedTextField(
+                                        value = phrase,
+                                        onValueChange = { phrase = it; a.phrase = it },
+                                        label = { Text("العبارة المطلوب كتابتها") },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = fieldColors(palette),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                TaskType.SHAKE -> SliderRow(
+                                    palette, "عدد الهزات", "${a.shakeCount}",
+                                    a.shakeCount, 3, 60
+                                ) { v -> a.shakeCount = v; bump() }
+                                TaskType.STEPS -> {
+                                    SliderRow(palette, "عدد الخطوات", "${a.stepsGoal}",
+                                        a.stepsGoal, 5, 100, 5) { v -> a.stepsGoal = v; bump() }
+                                    Text("إن لم يدعم الجهاز حساس الخطوات يُعدّ الهز بديلًا.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.onSkyMuted)
+                                    Spacer(Modifier.height(10.dp))
+                                    PrimaryBtn(palette, "طلب إذن النشاط البدني") {
+                                        requestActivityPermission()
+                                    }
+                                }
+                                TaskType.QR -> {
+                                    Text(
+                                        if (a.qrCode.isEmpty())
+                                            "امسح رمزًا في المطبخ أو الحمام مرة للتسجيل."
+                                        else "الرمز مسجل، امسح نفسه عند الرنين.",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = palette.onSky
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    PrimaryBtn(palette, "مسح رمز للتسجيل",
+                                        Icons.Filled.PhotoCamera) { launchRegisterScan() }
+                                    if (a.qrCode.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Button(
+                                            onClick = { a.qrCode = ""; bump() },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = palette.primary.copy(alpha = 0.35f)
+                                            ),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Delete, null,
+                                                modifier = Modifier.size(19.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("حذف الرمز المسجل")
+                                        }
+                                    }
+                                }
+                                TaskType.MEMORY -> {
+                                    Text("طول تسلسل الألوان",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = palette.onSky)
+                                    Spacer(Modifier.height(8.dp))
+                                    WrapChips(
+                                        palette,
+                                        listOf("قصير", "متوسط", "طويل", "أسطوري"),
+                                        selected = { a.taskLevel == it + 1 }
+                                    ) { i -> a.taskLevel = i + 1; bump() }
+                                }
+                                TaskType.NONE -> Text("يُطفأ بزر الإيقاف مباشرة.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.onSkyMuted)
+                            }
+                        }
+                    }
+
+                    // ===== الغفوة والصحوة ومظهر الرنين =====
+                    item {
+                        SoftCard(palette) {
+                            CardHead(palette, Icons.Filled.Snooze, "الغفوة والصحوة", "")
+                            SliderRow(palette, "مدة الغفوة", "${a.snoozeMin} دقيقة",
+                                a.snoozeMin, 1, 30) { v -> a.snoozeMin = v; bump() }
+                            SliderRow(palette, "أقصى عدد غفوات", "${a.snoozeMax}",
+                                a.snoozeMax, 0, 10) { v -> a.snoozeMax = v; bump() }
+                            SliderRow(palette, "تأكيد الصحوة بعد الإيقاف",
+                                if (a.wakeCheckMin == 0) "مطفأ" else "${a.wakeCheckMin} دقيقة",
+                                a.wakeCheckMin, 0, 30) { v -> a.wakeCheckMin = v; bump() }
+                            Text("يسألك «صاحي؟» وإن لم ترد يرجع يرن.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onSkyMuted)
+                            SliderRow(palette, "إيقاف تلقائي بعد", "${a.autoStopMin} دقيقة",
+                                a.autoStopMin, 1, 30) { v -> a.autoStopMin = v; bump() }
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Palette, null, tint = palette.accent,
+                                    modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("مظهر شاشة الرنين",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.onSky)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            RingingThemeRow(palette, a.themeId) { id ->
+                                a.themeId = id; bump()
+                            }
+                        }
+                    }
+
+                    // ===== حفظ / تجربة / حذف =====
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PrimaryBtn(palette, "حفظ المنبه", Icons.Filled.Save) {
+                                if (a.label.isBlank()) a.label = "منبه"
+                                Store.upsert(ctx, a)
+                                Scheduler.schedule(ctx, a)
+                                val next = a.nextTrigger()
+                                Toast.makeText(
+                                    ctx,
+                                    if (next > 0) "تم الحفظ، يرن ${fmtRemaining(next - System.currentTimeMillis())}"
+                                    else "تم الحفظ",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                finish()
+                            }
+                            Button(
+                                onClick = {
+                                    val cal = Calendar.getInstance()
+                                        .apply { add(Calendar.MINUTE, 1) }
+                                    val test = a.copy(
+                                        id = System.currentTimeMillis() + 999,
+                                        label = a.label.ifBlank { "منبه تجريبي" },
+                                        hour = cal.get(Calendar.HOUR_OF_DAY),
+                                        minute = cal.get(Calendar.MINUTE),
+                                        daysMask = 0, oneShotDay = 0,
+                                        enabled = true, snoozeUsed = 0
+                                    )
+                                    Store.upsert(ctx, test)
+                                    Scheduler.schedule(ctx, test)
+                                    Toast.makeText(
+                                        ctx, "بيرن بعد دقيقة، اقفل الشاشة وجرّب",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primary.copy(alpha = 0.35f)
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth().height(54.dp)
+                            ) {
+                                Icon(Icons.Filled.Timer, null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("تجربة: يرن بعد دقيقة",
+                                    style = MaterialTheme.typography.titleMedium)
+                            }
+                            if (!isNew) {
+                                Button(
+                                    onClick = {
+                                        Scheduler.cancel(ctx, a)
+                                        Store.delete(ctx, a.id)
+                                        Toast.makeText(ctx, "حُذف المنبه", Toast.LENGTH_SHORT).show()
+                                        finish()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFFF6B6B).copy(alpha = 0.85f)
+                                    ),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth().height(54.dp)
+                                ) {
+                                    Icon(Icons.Filled.Delete, null,
+                                        modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("حذف المنبه",
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(8.dp)) }
+                }
+            }
+        }
+    }
+
+    @androidx.compose.foundation.layout.ExperimentalLayoutApi
+    @Composable
+    private fun RingingThemeRow(palette: Palette, selectedId: String, onPick: (String) -> Unit) {
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // ثيم التطبيق
+            Column(
+                Modifier.width(76.dp).clip(RoundedCornerShape(16.dp))
+                    .border(
+                        if (selectedId.isEmpty()) 2.5.dp else 1.dp,
+                        if (selectedId.isEmpty()) palette.accent else palette.cardBorder,
+                        RoundedCornerShape(16.dp)
+                    )
+                    .bounceClick { onPick("") }
+                    .padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(11.dp))
+                        .background(palette.card),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Check, null, tint = palette.accent,
+                        modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.height(5.dp))
+                Text("ثيم التطبيق", style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
+            }
+            Themes.all.forEach { t ->
+                val sel = selectedId == t.id
+                Column(
+                    Modifier.width(76.dp).clip(RoundedCornerShape(16.dp))
+                        .border(
+                            if (sel) 2.5.dp else 1.dp,
+                            if (sel) palette.accent else palette.cardBorder,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .bounceClick { onPick(t.id) }
+                        .padding(5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(11.dp))
+                            .background(Brush.verticalGradient(listOf(Color(t.bg1), Color(t.bg2)))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier.size(26.dp).clip(CircleShape)
+                                .border(3.dp, Color(t.accent), CircleShape)
+                        )
+                        if (sel) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(3.dp)
+                                    .size(18.dp).clip(CircleShape).background(palette.accent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Check, null, tint = Color.White,
+                                    modifier = Modifier.size(12.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(cleanName(t.name), style = MaterialTheme.typography.labelMedium,
+                        color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
+                }
+            }
+        }
+    }
+
+    private fun requestActivityPermission() {
+        if (Build.VERSION.SDK_INT >= 29 &&
+            checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) !=
+            PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 7002)
+        } else Toast.makeText(this, "الإذن ممنوح", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun launchRegisterScan() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 7001)
+            Toast.makeText(this, "نحتاج إذن الكاميرا لمسح الرمز", Toast.LENGTH_LONG).show()
             return
         }
-        val result: IntentResult? = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        IntentIntegrator(this).apply {
+            setDesiredBarcodeFormats(IntentIntegrator.ALL_CODE_TYPES)
+            setPrompt("امسح رمز المطبخ/الحمام للتسجيل")
+            setBeepEnabled(true); setOrientationLocked(false)
+            initiateScan()
+        }
+    }
+
+    private fun startRecording() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7003)
+            Toast.makeText(this, "نحتاج إذن الميكروفون لتسجيل صوتك", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val file = File(filesDir, "voice_${alarm.id}.m4a")
+            recorder = (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this)
+            else @Suppress("DEPRECATION") MediaRecorder()).apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setOutputFile(file.absolutePath)
+                prepare(); start()
+            }
+            recordingState.value = true
+            Toast.makeText(this, "يسجل… اضغط إيقاف التسجيل عند الانتهاء",
+                Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Stability.record(this, "تسجيل الصوت", e)
+            Toast.makeText(this, "تعذّر التسجيل", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun stopRecording() {
+        try { recorder?.stop(); recorder?.release() } catch (_: Exception) {}
+        recorder = null; recordingState.value = false
+        val file = File(filesDir, "voice_${alarm.id}.m4a")
+        if (file.exists() && file.length() > 0) {
+            alarm.customAudioUri = Uri.fromFile(file).toString()
+            alarm.melody = Melody.CUSTOM
+            Toast.makeText(this, "تم تسجيل صوتك", Toast.LENGTH_LONG).show()
+        }
+        bump()
+    }
+
+    private fun pickAudio() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        pickAudioLauncher.launch(intent)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val result: IntentResult? =
+            IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (result != null) {
             val contents = result.contents
             if (contents != null) {
                 alarm.qrCode = contents
                 alarm.task = TaskType.QR
-                Toast.makeText(this, "تم تسجيل الرمز ✅", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "تم تسجيل الرمز", Toast.LENGTH_LONG).show()
             } else Toast.makeText(this, "أُلغي المسح", Toast.LENGTH_SHORT).show()
-            build()
+            bump()
         } else super.onActivityResult(requestCode, resultCode, data)
     }
 
