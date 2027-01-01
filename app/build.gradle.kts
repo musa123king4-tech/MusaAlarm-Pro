@@ -1,3 +1,6 @@
+import java.net.HttpURLConnection
+import java.net.URL
+
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.musa.alarmpro"
@@ -49,7 +52,7 @@ val downloadAlarmSounds by tasks.registering {
         alarmSounds.forEach { (name, url) ->
             val out = rawDir.resolve(name)
             if (out.exists() && out.length() > 10000) return@forEach
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 30000; conn.readTimeout = 60000
             conn.setRequestProperty("User-Agent", "MusaAlarmPro-build/1.0")
             conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
