@@ -593,17 +593,18 @@ private fun StatBox(
 @Composable
 fun CompanionPlant(palette: Palette, points: Int, animationsOn: Boolean, modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "plant")
-    val sway by transition.animateFloat(
+    val swayState = transition.animateFloat(
         initialValue = -1f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
         label = "sway"
     )
-    val s = if (animationsOn) sway else 0f
+    // تُقرأ القيمة داخل الرسم فقط حتى لا يعيد التمايل تركيب الصفحة كل إطار
     val stageIdx = when {
         points >= 60 -> 5; points >= 35 -> 4; points >= 20 -> 3
         points >= 10 -> 2; points >= 3 -> 1; else -> 0
     }
     Canvas(modifier) {
+        val s = if (animationsOn) swayState.value else 0f
         val w = size.width; val h = size.height
         val cx = w / 2
         val groundY = h * 0.88f
@@ -742,7 +743,7 @@ fun SettingsPage(
         AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY)) }
     var bgMode by remember { mutableStateOf(runCatching {
         BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME)) }
-    var cardAlpha by remember { mutableIntStateOf(Store.int(ctx, "card_alpha", 35)) }
+    var cardAlpha by remember { mutableIntStateOf(Store.cardAlpha(ctx)) }
     var orbScale by remember { mutableIntStateOf(Store.int(ctx, "orb_scale", 70)) }
     fun pushAppearance() = onAppearanceChange(appearance, bgMode, cardAlpha / 100f, orbScale / 100f)
 
@@ -821,7 +822,7 @@ fun SettingsPage(
                     Store.setStr(ctx, "bg_mode", bgMode.name); pushAppearance()
                     if (bgMode == BgMode.WEATHER_TIME) onWeatherRefresh()
                 }
-                SliderRow(palette, "شفافية البطاقات", "$cardAlpha%", cardAlpha, 5, 85, 5) { v ->
+                SliderRow(palette, "عتمة البطاقات", "$cardAlpha%", cardAlpha, 40, 95, 5) { v ->
                     cardAlpha = v; Store.setInt(ctx, "card_alpha", v); pushAppearance()
                 }
                 SliderRow(palette, "حجم الشمس/القمر", "$orbScale%", orbScale, 35, 220, 5) { v ->

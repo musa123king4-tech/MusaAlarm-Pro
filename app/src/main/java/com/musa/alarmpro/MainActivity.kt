@@ -214,7 +214,7 @@ private fun AlarmsRoot() {
         AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY)) }
     var bgMode by remember { mutableStateOf(runCatching {
         BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME)) }
-    var transparency by remember { mutableStateOf(Store.int(ctx, "card_alpha", 35) / 100f) }
+    var transparency by remember { mutableStateOf(Store.cardAlpha(ctx) / 100f) }
     var orbScale by remember { mutableStateOf(Store.int(ctx, "orb_scale", 70) / 100f) }
     var weather by remember { mutableStateOf(LiveData.cachedWeather(ctx)) }
     LaunchedEffect(Unit) {
@@ -260,8 +260,10 @@ private fun AlarmsRoot() {
                         Text("منبّه موسى", style = MaterialTheme.typography.headlineMedium,
                             color = palette.onSky)
                         Text(
-                            SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date(nowMs)) +
-                                " • ${LiveData.hijriToday()}" +
+                            remember(nowMs / 3600000) {
+                                SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date(nowMs)) +
+                                    " • ${LiveData.hijriToday()}"
+                            } +
                                 (weather?.let { " • ${it.summary()}" } ?: " • ${phase.label}"),
                             style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
                         )
@@ -291,10 +293,12 @@ private fun AlarmsRoot() {
                     )
                 }
 
-                val next = Scheduler.nextAlarm(ctx)
-                val visible = alarms
-                    .filter { search.isBlank() || it.label.contains(search, true) }
-                    .sortedWith(compareBy({ it.hour }, { it.minute }))
+                // محفوظة: لا قراءة prefs ولا فرز مع كل نبضة ثانية/تمرير
+                val next = remember(alarms) { Scheduler.nextAlarm(ctx) }
+                val visible = remember(alarms, search) {
+                    alarms.filter { search.isBlank() || it.label.contains(search, true) }
+                        .sortedWith(compareBy({ it.hour }, { it.minute }))
+                }
 
                 if (tab != 0) {
                     Box(Modifier.weight(1f)) {
@@ -326,7 +330,7 @@ private fun AlarmsRoot() {
                     item {
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            when (Store.clockStyle(ctx)) {
+                            when (remember { Store.clockStyle(ctx) }) {
                                 ClockStyle.ANALOG -> {
                                     AnalogClockNow(palette, nowMs)
                                     Spacer(Modifier.height(10.dp))
@@ -702,7 +706,7 @@ private fun QuickEditSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = palette.phase.top,
+        containerColor = palette.sheet,
         contentColor = palette.onSky
     ) {
         Column(
@@ -829,7 +833,7 @@ private fun OnboardingSheet(palette: Palette, onDone: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDone,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = palette.phase.top, contentColor = palette.onSky
+        containerColor = palette.sheet, contentColor = palette.onSky
     ) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding()

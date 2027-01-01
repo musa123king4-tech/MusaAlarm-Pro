@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -81,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -116,6 +118,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
     private var qrFallbackEnabled by mutableStateOf(false)
     private var shakeTrigger by mutableIntStateOf(0)
     private var successSnoozes by mutableIntStateOf(-1) // -1 = ما زال يرن
+    private var initFailed by mutableStateOf(false)
 
     private var mathAnswer = 0
     private var sensorManager: SensorManager? = null
@@ -135,6 +138,9 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // قيم افتراضية أولًا: حتى لو فشل أي تهيئة تظهر واجهة واضحة بزر إيقاف، لا شاشة سوداء
+        alarm = AlarmItem()
+        theme = Themes.byId("")
         try {
             enableEdgeToEdge()
             if (Build.VERSION.SDK_INT >= 27) {
@@ -148,23 +154,31 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                 )
             }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // إضاءة مضمونة: لا تبدأ الشاشة شبه مظلمة أبدًا
+            window.attributes = window.attributes.apply {
+                if (screenBrightness in 0f..0.44f) screenBrightness = 0.85f
+            }
             val id = intent.getLongExtra(Scheduler.EXTRA_ID, -1)
             alarm = Store.get(this, id) ?: AlarmItem()
             theme = if (alarm.themeId.isNotEmpty()) Themes.byId(alarm.themeId)
                     else Themes.byId(Store.themeId(this))
-            if (alarm.sunriseMin > 0) sunrise()
             registerReceiver(autoStopReceiver, IntentFilter(RingingService.ACTION_AUTO_STOPPED))
             if (alarm.wheel) spinWheel() else buildTask()
             startSensors()
-            setContent { RingingRoot() }
-        } catch (e: Exception) { Stability.record(this, "شاشة الرنين", e) }
+            if (alarm.sunriseMin > 0) sunrise()
+        } catch (e: Exception) {
+            initFailed = true
+            Stability.record(this, "شاشة الرنين", e)
+        }
+        // الواجهة تُعرض دائمًا مهما حدث أعلاه
+        setContent { RingingRoot() }
     }
 
     private fun sunrise() {
-        var level = 0.05f
+        var level = 0.45f
         val r = object : Runnable {
             override fun run() {
-                level = (level + 0.02f).coerceAtMost(1f)
+                level = (level + 0.02f).coerceIn(0.45f, 1f)
                 window.attributes = window.attributes.apply { screenBrightness = level }
                 if (level < 1f) handler.postDelayed(this, 700)
             }
@@ -178,16 +192,49 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
         val palette = rememberPalette(theme, DayPhase.now(),
             runCatching { BgMode.valueOf(Store.str(this, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME),
             LiveData.cachedWeather(this)?.kind ?: WeatherKind.UNKNOWN,
-            Store.int(this, "card_alpha", 35) / 100f,
+            Store.cardAlpha(this) / 100f,
             runCatching { AppearanceMode.valueOf(Store.str(this, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
             Store.int(this, "orb_scale", 70) / 100f)
         val animationsOn = remember { Store.bool(this, "animations", true) }
         AlarmComposeTheme(palette) {
-            Box(Modifier.fillMaxSize()) {
+            // خلفية صلبة معتمة دائمًا تحت كل شيء — الرنين لا يعتمد على الشفافية أبدًا
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(palette.top.copy(alpha = 1f),
+                    palette.bottom.copy(alpha = 1f), palette.sheet)))) {
                 SkyBackground(palette, animationsOn)
-                if (successSnoozes >= 0) SuccessScreen(palette, successSnoozes, animationsOn)
-                else RingingScreen(palette, animationsOn)
+                when {
+                    initFailed -> FallbackScreen(palette)
+                    successSnoozes >= 0 -> SuccessScreen(palette, successSnoozes, animationsOn)
+                    else -> RingingScreen(palette, animationsOn)
+                }
             }
+        }
+    }
+
+    /** بديل بسيط واضح لو فشلت التهيئة: اسم المنبه وزر إيقاف كبير، لا سواد ولا علقة. */
+    @Composable
+    private fun FallbackScreen(palette: Palette) {
+        Column(
+            Modifier.fillMaxSize().background(palette.sheet)
+                .statusBarsPadding().navigationBarsPadding()
+                .padding(horizontal = 28.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Filled.Alarm, null, tint = palette.accent, modifier = Modifier.size(72.dp))
+            Spacer(Modifier.height(18.dp))
+            Text(alarm.label, style = MaterialTheme.typography.headlineLarge,
+                color = palette.onSky, textAlign = TextAlign.Center)
+            Text(fmtTime(alarm.hour, alarm.minute),
+                style = MaterialTheme.typography.displayLarge, color = palette.onSky)
+            Spacer(Modifier.height(28.dp))
+            Button(
+                onClick = { emergencyStop() },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth().height(68.dp)
+            ) { Text("إيقاف المنبه", color = Color.White,
+                style = MaterialTheme.typography.titleLarge) }
         }
     }
 
@@ -208,10 +255,32 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                 shakeX.animateTo(0f, tween(50))
             }
         }
+        var confirmEmergency by remember { mutableStateOf(false) }
+        if (confirmEmergency) {
+            AlertDialog(
+                onDismissRequest = { confirmEmergency = false },
+                containerColor = palette.sheet, titleContentColor = palette.onSky,
+                textContentColor = palette.onSky,
+                title = { Text("إيقاف طوارئ؟") },
+                text = { Text("سيتوقف المنبه الآن دون إكمال المهمة.") },
+                confirmButton = {
+                    Button(onClick = { confirmEmergency = false; emergencyStop() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))) {
+                        Text("إيقاف الآن", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmEmergency = false }) {
+                        Text("أكمل المهمة", color = palette.onSky)
+                    }
+                }
+            )
+        }
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+            Modifier.weight(1f).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(18.dp))
@@ -243,18 +312,33 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                 textAlign = TextAlign.Center)
             Spacer(Modifier.height(14.dp))
 
-            Column(
-                Modifier.fillMaxWidth()
-                    .offset { IntOffset(shakeX.value.toInt(), 0) },
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) { TaskArea(palette) }
-
-            Spacer(Modifier.height(26.dp))
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = palette.sheet),
+                modifier = Modifier.fillMaxWidth()
+                    .border(1.dp, palette.cardBorder, RoundedCornerShape(24.dp))
+                    .offset { IntOffset(shakeX.value.toInt(), 0) }
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) { TaskArea(palette) }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        // شريط سفلي ثابت معتم: الغفوة والإيقاف والطوارئ ظاهرة دائمًا مهما طالت المهمة
+        Column(
+            Modifier.fillMaxWidth().background(palette.sheet)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val snoozeLeft = alarm.snoozeMax - alarm.snoozeUsed
                 OutlinedButton(
                     onClick = { snooze() },
                     enabled = snoozeLeft > 0,
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        containerColor = palette.sheet),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.weight(1f).height(58.dp)
                 ) {
@@ -278,8 +362,23 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                         style = MaterialTheme.typography.titleMedium)
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = { confirmEmergency = true },
+                modifier = Modifier.fillMaxWidth()) {
+                Text("إيقاف طوارئ دون مهمة", color = Color(0xFFFF8A80),
+                    style = MaterialTheme.typography.titleMedium)
+            }
         }
+        }
+    }
+
+    /** إيقاف طوارئ: يوقف الرنين فورًا حتى لا يعلق المستخدم أبدًا. */
+    private fun emergencyStop() {
+        try {
+            alarm.snoozeUsed = 0; Store.upsert(this, alarm)
+        } catch (_: Exception) {}
+        RingingService.stop(this)
+        finish()
     }
 
     @Composable

@@ -205,6 +205,14 @@ object Store {
     fun bool(ctx: Context, k: String, def: Boolean) = prefs(ctx).getBoolean(k, def)
     fun setBool(ctx: Context, k: String, v: Boolean) = prefs(ctx).edit().putBoolean(k, v).apply()
     fun int(ctx: Context, k: String, def: Int) = prefs(ctx).getInt(k, def)
+    /** عتمة البطاقات: الافتراضي 80، وترحيل لمرة واحدة يرفع القيم القديمة الشفافة جدًا. */
+    fun cardAlpha(ctx: Context): Int {
+        if (!bool(ctx, "card_alpha_v2", false)) {
+            setBool(ctx, "card_alpha_v2", true)
+            if (int(ctx, "card_alpha", 80) < 55) setInt(ctx, "card_alpha", 80)
+        }
+        return int(ctx, "card_alpha", 80).coerceIn(40, 95)
+    }
     fun setInt(ctx: Context, k: String, v: Int) = prefs(ctx).edit().putInt(k, v).apply()
     fun str(ctx: Context, k: String, def: String = "") = prefs(ctx).getString(k, def) ?: def
     fun setStr(ctx: Context, k: String, v: String) = prefs(ctx).edit().putString(k, v).apply()

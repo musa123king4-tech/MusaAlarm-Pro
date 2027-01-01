@@ -151,7 +151,7 @@ class EditorActivity : ComponentActivity() {
         val palette = rememberPalette(theme, DayPhase.now(),
             runCatching { BgMode.valueOf(Store.str(ctx, "bg_mode", "WEATHER_TIME")) }.getOrDefault(BgMode.WEATHER_TIME),
             LiveData.cachedWeather(ctx)?.kind ?: WeatherKind.UNKNOWN,
-            Store.int(ctx, "card_alpha", 35) / 100f,
+            Store.cardAlpha(ctx) / 100f,
             runCatching { AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY),
             Store.int(ctx, "orb_scale", 70) / 100f)
         val animationsOn = remember { Store.bool(ctx, "animations", true) }

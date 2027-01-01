@@ -22,6 +22,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -75,6 +76,7 @@ data class Palette(
     val onSkyMuted: Color,
     val card: Color,
     val cardBorder: Color,
+    val sheet: Color, // خلفية صلبة معتمة للأوراق والحوارات وشاشة الرنين — لا تتأثر بسلايدر الشفافية
     val top: Color,
     val bottom: Color,
     val orb: Color,
@@ -90,7 +92,7 @@ fun rememberPalette(
     theme: AlarmTheme, phase: DayPhase,
     bgMode: BgMode = BgMode.WEATHER_TIME,
     weather: WeatherKind = WeatherKind.UNKNOWN,
-    transparency: Float = 0.35f,
+    transparency: Float = 0.80f,
     appearance: AppearanceMode = AppearanceMode.SKY, orbScale: Float = 0.7f
 ): Palette = remember(theme.id, theme.accent, theme.accent2, phase, bgMode, weather, transparency, appearance, orbScale) {
     val useSky = bgMode == BgMode.WEATHER_TIME || appearance == AppearanceMode.SKY
@@ -105,13 +107,14 @@ fun rememberPalette(
     if (appearance == AppearanceMode.MINIMAL) { top = Color(theme.bg1); bottom = Color(theme.bg1) }
     val dark = appearance != AppearanceMode.MINIMAL && (if (useSky) phase.dark else theme.text == android.graphics.Color.WHITE)
     val onSky = if (dark) Color.White else Color(0xFF14213D)
-    val alpha = transparency.coerceIn(0.05f, 0.85f)
+    val alpha = transparency.coerceIn(0.40f, 0.95f)
     val cardBase = if (appearance == AppearanceMode.GLASS || appearance == AppearanceMode.SKY) onSky else Color(theme.card)
     Palette(
         phase = phase, primary = Color(theme.accent), accent = Color(theme.accent2),
-        onSky = onSky, onSkyMuted = onSky.copy(alpha = 0.86f),
+        onSky = onSky, onSkyMuted = onSky.copy(alpha = 0.93f),
         card = cardBase.copy(alpha = if (appearance == AppearanceMode.NEON) 0.88f else alpha),
-        cardBorder = if (appearance == AppearanceMode.NEON) Color(theme.accent).copy(alpha = 0.75f) else onSky.copy(alpha = 0.22f),
+        cardBorder = if (appearance == AppearanceMode.NEON) Color(theme.accent).copy(alpha = 0.85f) else onSky.copy(alpha = 0.38f),
+        sheet = if (dark) Color(0xFF151D38) else Color(0xFFFFFFFF),
         top = top, bottom = bottom, orb = phase.orb, dark = dark,
         transparency = alpha, appearance = appearance, weather = weather, orbScale = orbScale.coerceIn(0.35f, 2.2f)
     )
@@ -122,12 +125,14 @@ fun AlarmComposeTheme(palette: Palette, content: @Composable () -> Unit) {
     val scheme = if (palette.dark) darkColorScheme(
         primary = palette.primary, secondary = palette.accent,
         onPrimary = Color.White, background = palette.top,
-        surface = palette.card, onSurface = palette.onSky,
+        surface = palette.sheet, surfaceContainer = palette.sheet,
+        surfaceContainerHigh = palette.sheet, onSurface = palette.onSky,
         onBackground = palette.onSky
     ) else lightColorScheme(
         primary = palette.primary, secondary = palette.accent,
         onPrimary = Color.White, background = palette.bottom,
-        surface = palette.card, onSurface = palette.onSky,
+        surface = palette.sheet, surfaceContainer = palette.sheet,
+        surfaceContainerHigh = palette.sheet, onSurface = palette.onSky,
         onBackground = palette.onSky
     )
     val type = Typography(
@@ -150,14 +155,21 @@ fun AlarmComposeTheme(palette: Palette, content: @Composable () -> Unit) {
  */
 @Composable
 fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "sky")
-    val drift by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(90000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "drift"
-    )
-    val t = if (animationsOn) drift else 0.35f
-    Box(modifier.fillMaxSize().zIndex(-1f).background(
+    // حركة الشمس بطيئة جدًا: تحديث مرة بالثانية يكفي، بدل إعادة رسم الشاشة كل إطار
+    var drift by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableFloatStateOf(0.35f) }
+    androidx.compose.runtime.LaunchedEffect(animationsOn) {
+        if (!animationsOn) { drift = 0.35f; return@LaunchedEffect }
+        var dir = 1f
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            drift += dir / 90f
+            if (drift >= 1f) { drift = 1f; dir = -1f }
+            if (drift <= 0f) { drift = 0f; dir = 1f }
+        }
+    }
+    val t = drift
+    Box(modifier.fillMaxSize().background(
         Brush.verticalGradient(listOf(palette.top, palette.bottom))
     )) {
         Canvas(Modifier.fillMaxSize()) {
@@ -226,12 +238,13 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
 fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "bounce"
     )
-    this.graphicsLayer { scaleX = scale; scaleY = scale }
+    // القراءة داخل graphicsLayer: لا إعادة تركيب أثناء الارتداد
+    this.graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value }
         .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onClick() }
 }
 

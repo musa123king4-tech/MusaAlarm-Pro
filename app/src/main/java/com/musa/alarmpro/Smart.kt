@@ -503,7 +503,7 @@ fun VoiceCommandSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = palette.card
+        containerColor = palette.sheet, contentColor = palette.onSky
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
