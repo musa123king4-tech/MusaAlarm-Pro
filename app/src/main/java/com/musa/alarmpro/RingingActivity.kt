@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -13,34 +12,108 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
-import android.view.animation.OvershootInterpolator
-import android.widget.Button
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import kotlin.math.abs
-import kotlin.math.sqrt
-import kotlin.random.Random
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.zxing.integration.android.IntentIntegrator
 import com.google.zxing.integration.android.IntentResult
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
 
-/** شاشة الرنين الكاملة فوق قفل الشاشة + مهام الإيقاف. */
-class RingingActivity : AppCompatActivity(), SensorEventListener {
+/** شاشة الرنين الكاملة بـCompose فوق قفل الشاشة + مهام الإيقاف (المنطق كما هو). */
+class RingingActivity : ComponentActivity(), SensorEventListener {
     private lateinit var alarm: AlarmItem
     private lateinit var theme: AlarmTheme
     private val handler = Handler(Looper.getMainLooper())
-    private var taskDone = false
-    private var solved = 0
+
+    // حالة الواجهة (Compose)
+    private var status by mutableStateOf("")
+    private var taskDone by mutableStateOf(false)
+    private var solved by mutableIntStateOf(0)
+    private var mathQuestion by mutableStateOf("")
+    private var memoryLit by mutableIntStateOf(-1)
+    private var memoryProgress by mutableIntStateOf(0)
+    private var wheelSpinning by mutableStateOf(false)
+    private var wheelChosen by mutableStateOf<TaskType?>(null)
+    private var qrFallbackEnabled by mutableStateOf(false)
+    private var shakeTrigger by mutableIntStateOf(0)
+    private var successSnoozes by mutableIntStateOf(-1) // -1 = ما زال يرن
+
     private var mathAnswer = 0
-    private lateinit var taskBox: LinearLayout
-    private lateinit var statusTv: TextView
     private var sensorManager: SensorManager? = null
     private var shakes = 0
     private var steps = 0
@@ -59,6 +132,7 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
+            enableEdgeToEdge()
             if (Build.VERSION.SDK_INT >= 27) {
                 setShowWhenLocked(true); setTurnScreenOn(true)
             } else {
@@ -75,15 +149,14 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
             theme = if (alarm.themeId.isNotEmpty()) Themes.byId(alarm.themeId)
                     else Themes.byId(Store.themeId(this))
             if (alarm.sunriseMin > 0) sunrise()
-            buildUi()
             registerReceiver(autoStopReceiver, IntentFilter(RingingService.ACTION_AUTO_STOPPED))
+            if (alarm.wheel) spinWheel() else buildTask()
             startSensors()
-            pulseIcon()
+            setContent { RingingRoot() }
         } catch (e: Exception) { Stability.record(this, "شاشة الرنين", e) }
     }
 
     private fun sunrise() {
-        // شروق تدريجي: إضاءة الشاشة ترتفع ببطء أثناء الرنين
         var level = 0.05f
         val r = object : Runnable {
             override fun run() {
@@ -95,96 +168,409 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
         handler.post(r)
     }
 
-    private fun tv(text: String, size: Float, color: Int = theme.text, bold: Boolean = false) =
-        TextView(this).apply {
-            this.text = text; textSize = size; setTextColor(color); gravity = Gravity.CENTER
-            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-
-    private lateinit var iconTv: TextView
-    private fun pulseIcon() {
-        if (!Store.bool(this, "animations", true)) return
-        iconTv.animate().scaleX(1.25f).scaleY(1.25f).rotation(6f).setDuration(420)
-            .withEndAction {
-                iconTv.animate().scaleX(1f).scaleY(1f).rotation(-6f).setDuration(420)
-                    .withEndAction { if (!isFinishing) pulseIcon() }.start()
-            }.start()
-    }
-
-    private fun buildUi() {
-        val root = FrameLayout(this)
-        val bg = AnimatedBackgroundView(this).apply {
-            theme = this@RingingActivity.theme
-            style = Store.bgStyle(this@RingingActivity)
-            animationsOn = Store.bool(this@RingingActivity, "animations", true)
-            density = Store.int(this@RingingActivity, "density", 70)
-        }
-        root.addView(bg, FrameLayout.LayoutParams(-1, -1))
-        val scroll = ScrollView(this)
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(48, 90, 48, 60)
-        }
-        iconTv = tv(alarm.icon, 84f)
-        col.addView(iconTv)
-        col.addView(tv(alarm.label, 34f, theme.accent2, true))
-        col.addView(tv(alarm.timeText(), 58f, theme.text, true))
-        if (alarm.note.isNotEmpty()) col.addView(tv(alarm.note, 18f))
-        col.addView(tv(Phrases.randomWake(), 19f, theme.accent))
-        statusTv = tv("", 18f, theme.accent2, true)
-        col.addView(statusTv)
-        taskBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, 36, 0, 20)
-        }
-        col.addView(taskBox)
-        if (alarm.wheel) spinWheel(col) else buildTask()
-
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val snoozeBtn = Button(this).apply {
-            text = if (alarm.snoozeUsed < alarm.snoozeMax)
-                "😴 غفوة ${alarm.snoozeMin}د (${alarm.snoozeMax - alarm.snoozeUsed} باقية)"
-            else "😴 لا غفوات باقية"
-            textSize = 18f; isEnabled = alarm.snoozeUsed < alarm.snoozeMax
-            setOnClickListener { snooze() }
-        }
-        val stopBtn = Button(this).apply {
-            text = "✅ إيقاف"; textSize = 20f
-            setOnClickListener { tryStop() }
-        }
-        row.addView(snoozeBtn, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(stopBtn, LinearLayout.LayoutParams(0, -2, 1f))
-        col.addView(row)
-        scroll.addView(col)
-        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
-        col.alpha = 0f; col.translationY = 80f
-        col.animate().alpha(1f).translationY(0f).setDuration(650)
-            .setInterpolator(OvershootInterpolator(1.2f)).start()
-    }
-
-    private fun buildTask() {
-        taskBox.removeAllViews()
-        when (taskType) {
-            TaskType.NONE -> { taskDone = true; statusTv.text = "اضغط إيقاف لتبدأ يومك 🚀" }
-            TaskType.MATH -> {
-                solved = 0; newMath()
+    // ================= الواجهة =================
+    @Composable
+    private fun RingingRoot() {
+        val palette = rememberPalette(theme, DayPhase.now())
+        val animationsOn = remember { Store.bool(this, "animations", true) }
+        AlarmComposeTheme(palette) {
+            Box(Modifier.fillMaxSize()) {
+                SkyBackground(palette, animationsOn)
+                if (successSnoozes >= 0) SuccessScreen(palette, successSnoozes, animationsOn)
+                else RingingScreen(palette, animationsOn)
             }
-            TaskType.PHRASE -> {
-                statusTv.text = "اكتب العبارة التالية بالضبط لإيقاف المنبه:"
-                taskBox.addView(tv("«${alarm.phrase}»", 24f, theme.accent2, true))
-                val input = EditText(this).apply { hint = "اكتب هنا…"; gravity = Gravity.CENTER; textSize = 20f }
-                taskBox.addView(input)
-                taskBox.addView(Button(this).apply {
-                    text = "تحقق ✔️"
-                    setOnClickListener {
-                        if (input.text.toString().trim() == alarm.phrase.trim()) completeTask()
-                        else { shakeView(input); statusTv.text = "مو مضبوطة، حاول مرة ثانية 💪" }
+        }
+    }
+
+    @Composable
+    private fun RingingScreen(palette: Palette, animationsOn: Boolean) {
+        val pulse = rememberInfiniteTransition(label = "pulse")
+        val scale by pulse.animateFloat(
+            1f, if (animationsOn) 1.14f else 1f,
+            infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "pulseScale"
+        )
+        val shakeX = remember { Animatable(0f) }
+        LaunchedEffect(shakeTrigger) {
+            if (shakeTrigger > 0) {
+                repeat(3) {
+                    shakeX.animateTo(14f, tween(50)); shakeX.animateTo(-14f, tween(50))
+                }
+                shakeX.animateTo(0f, tween(50))
+            }
+        }
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(18.dp))
+            // أيقونة نابضة داخل حلقة
+            Box(
+                Modifier.size(118.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                    .clip(CircleShape)
+                    .background(palette.primary.copy(alpha = 0.22f))
+                    .border(2.dp, palette.accent.copy(alpha = 0.7f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Alarm, null, tint = palette.onSky,
+                    modifier = Modifier.size(56.dp))
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(alarm.label, style = MaterialTheme.typography.headlineMedium,
+                color = palette.accent, textAlign = TextAlign.Center)
+            Text(fmtTime(alarm.hour, alarm.minute),
+                style = MaterialTheme.typography.displayLarge, color = palette.onSky)
+            if (alarm.note.isNotEmpty()) {
+                Text(alarm.note, style = MaterialTheme.typography.bodyLarge,
+                    color = palette.onSkyMuted, textAlign = TextAlign.Center)
+            }
+            Text(remember { Phrases.randomWake() },
+                style = MaterialTheme.typography.bodyLarge, color = palette.onSkyMuted,
+                textAlign = TextAlign.Center)
+            Spacer(Modifier.height(18.dp))
+            Text(status, style = MaterialTheme.typography.titleMedium, color = palette.accent,
+                textAlign = TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+
+            Column(
+                Modifier.fillMaxWidth()
+                    .offset { IntOffset(shakeX.value.toInt(), 0) },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) { TaskArea(palette) }
+
+            Spacer(Modifier.height(26.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val snoozeLeft = alarm.snoozeMax - alarm.snoozeUsed
+                OutlinedButton(
+                    onClick = { snooze() },
+                    enabled = snoozeLeft > 0,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f).height(58.dp)
+                ) {
+                    Icon(Icons.Filled.Snooze, null, tint = palette.onSky)
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        if (snoozeLeft > 0) "غفوة ${alarm.snoozeMin}د ($snoozeLeft)"
+                        else "لا غفوات باقية",
+                        color = palette.onSky, style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                Button(
+                    onClick = { tryStop() },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f).height(58.dp)
+                ) {
+                    Icon(Icons.Filled.Check, null, tint = Color.White)
+                    Spacer(Modifier.size(8.dp))
+                    Text("إيقاف", color = Color.White,
+                        style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    @Composable
+    private fun TaskArea(palette: Palette) {
+        when {
+            wheelSpinning -> WheelView(palette)
+            else -> when (taskType) {
+                TaskType.NONE -> {}
+                TaskType.MATH -> MathTask(palette)
+                TaskType.PHRASE -> PhraseTask(palette)
+                TaskType.SHAKE -> BigTaskIcon(palette, Icons.Filled.Vibration)
+                TaskType.STEPS -> BigTaskIcon(palette, Icons.Filled.DirectionsWalk)
+                TaskType.QR -> QrTask(palette)
+                TaskType.MEMORY -> MemoryTask(palette)
+            }
+        }
+    }
+
+    @Composable
+    private fun BigTaskIcon(palette: Palette, icon: ImageVector) {
+        Icon(icon, null, tint = palette.accent, modifier = Modifier.size(64.dp))
+    }
+
+    @Composable
+    private fun MathTask(palette: Palette) {
+        var input by remember(mathQuestion) { mutableStateOf("") }
+        Text("= $mathQuestion", fontSize = 44.sp, fontWeight = FontWeight.ExtraBold,
+            color = palette.onSky)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = input, onValueChange = { input = it },
+            placeholder = { Text("الجواب") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(16.dp),
+            colors = fieldColors(palette),
+            textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center),
+            modifier = Modifier.fillMaxWidth(0.7f)
+        )
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = {
+                val v = input.trim().toIntOrNull()
+                if (v == mathAnswer) {
+                    solved++; Effects.buzz(this@RingingActivity, 60)
+                    if (solved >= alarm.taskCount) completeTask() else newMath()
+                } else {
+                    shakeTrigger++; Effects.buzz(this@RingingActivity, 120)
+                    status = "غلط! ركّز يا بطل (${solved + 1}/${alarm.taskCount})"
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(0.7f).height(52.dp)
+        ) { Text("تحقق", style = MaterialTheme.typography.titleMedium) }
+    }
+
+    @Composable
+    private fun PhraseTask(palette: Palette) {
+        var input by remember { mutableStateOf("") }
+        Text("«${alarm.phrase}»", style = MaterialTheme.typography.headlineMedium,
+            color = palette.accent, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = input, onValueChange = { input = it },
+            placeholder = { Text("اكتب هنا…") }, singleLine = true,
+            shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = {
+                if (input.trim() == alarm.phrase.trim()) completeTask()
+                else {
+                    shakeTrigger++; Effects.buzz(this@RingingActivity, 120)
+                    status = "مو مضبوطة، حاول مرة ثانية"
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(0.7f).height(52.dp)
+        ) { Text("تحقق", style = MaterialTheme.typography.titleMedium) }
+    }
+
+    @Composable
+    private fun QrTask(palette: Palette) {
+        Button(
+            onClick = { launchScan() },
+            colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(0.85f).height(56.dp)
+        ) {
+            Icon(Icons.Filled.CameraAlt, null, tint = Color.White)
+            Spacer(Modifier.size(8.dp))
+            Text("افتح الكاميرا وامسح", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = { effectiveTask = TaskType.MATH; solved = 0; buildTask() },
+            enabled = qrFallbackEnabled,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(0.85f).height(50.dp)
+        ) {
+            Text("تعذّر المسح؟ مهمة بديلة", color = palette.onSky)
+        }
+    }
+
+    @Composable
+    private fun MemoryTask(palette: Palette) {
+        val colors = listOf(
+            Color(0xFFFF2E97), Color(0xFF00E5FF), Color(0xFFFFD54F), Color(0xFF00E5A0)
+        )
+        Icon(Icons.Filled.Psychology, null, tint = palette.accent,
+            modifier = Modifier.size(36.dp))
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            colors.forEachIndexed { idx, c ->
+                val lit = memoryLit == idx
+                val s by androidx.compose.animation.core.animateFloatAsState(
+                    if (lit) 1.12f else 1f, spring(stiffness = Spring.StiffnessMedium),
+                    label = "memCell")
+                Box(
+                    Modifier.size(68.dp)
+                        .graphicsLayer { scaleX = s; scaleY = s }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.copy(alpha = if (lit) 1f else 0.35f))
+                        .bounceClick { onMemoryTap(idx) }
+                )
+            }
+        }
+        if (memoryProgress > 0) {
+            Spacer(Modifier.height(10.dp))
+            Text("$memoryProgress / ${memorySeq.size}",
+                style = MaterialTheme.typography.labelLarge, color = palette.onSkyMuted)
+        }
+    }
+
+    /** عجلة حظ مرسومة تدور ثم تستقر على مهمة. */
+    @Composable
+    private fun WheelView(palette: Palette) {
+        val rotation = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            if (Store.bool(this@RingingActivity, "animations", true)) {
+                rotation.animateTo(
+                    1440f + Random.nextInt(360),
+                    tween(2600, easing = FastOutSlowInEasing)
+                )
+            }
+            finishWheel()
+        }
+        val segColors = listOf(palette.primary, palette.accent,
+            Color(0xFFFFD54F), Color(0xFF00E5A0), Color(0xFFFF2E97), Color(0xFF00B4D8))
+        Canvas(Modifier.size(210.dp).graphicsLayer { rotationZ = rotation.value }) {
+            val r = size.minDimension / 2
+            val n = 6
+            for (i in 0 until n) {
+                drawArc(
+                    color = segColors[i % segColors.size],
+                    startAngle = i * 360f / n, sweepAngle = 360f / n - 3f,
+                    useCenter = true
+                )
+            }
+            drawCircle(Color.White, r * 0.20f)
+            drawCircle(palette.primary, r * 0.13f)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("عجلة الحظ تدور…", style = MaterialTheme.typography.titleMedium,
+            color = palette.onSkyMuted)
+    }
+
+    /** احتفال بعد الإيقاف: انفجار قصاصات + رسالة الليل + أذكار بعدّاد. */
+    @Composable
+    private fun SuccessScreen(palette: Palette, snoozes: Int, animationsOn: Boolean) {
+        val (emoji, stage) = Unlocks.companionStage(this)
+        Box(Modifier.fillMaxSize()) {
+            if (animationsOn) ConfettiBurst(palette)
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 28.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(emoji, fontSize = 76.sp)
+                Text("صحيت يا أسطورة!", style = MaterialTheme.typography.headlineLarge,
+                    color = palette.accent, textAlign = TextAlign.Center)
+                Text(
+                    "رفيقك: $stage • مستوى ${Unlocks.level(this@RingingActivity)} • " +
+                        "سلسلة ${Store.int(this@RingingActivity, "wake_streak", 0)} يوم",
+                    style = MaterialTheme.typography.bodyLarge, color = palette.onSkyMuted,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    if (snoozes == 0) "بدون غفوة! رفيقك نما اليوم"
+                    else "غفوات اليوم: $snoozes — رفيقك ذبل شوي، بكرة أفضل",
+                    style = MaterialTheme.typography.bodyLarge, color = palette.onSky,
+                    textAlign = TextAlign.Center
+                )
+                val nightMsg = Store.str(this@RingingActivity, "night_message")
+                if (nightMsg.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = palette.card),
+                        modifier = Modifier.fillMaxWidth()
+                            .border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
+                    ) {
+                        Column(Modifier.padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("رسالتك من الليل", style = MaterialTheme.typography.labelLarge,
+                                color = palette.accent)
+                            Text(nightMsg, style = MaterialTheme.typography.titleLarge,
+                                color = palette.onSky, textAlign = TextAlign.Center)
+                        }
                     }
-                })
+                }
+                if (Store.bool(this@RingingActivity, "azkar_on", true)) {
+                    Spacer(Modifier.height(22.dp))
+                    Text("أذكار الصباح", style = MaterialTheme.typography.headlineMedium,
+                        color = palette.accent)
+                    Spacer(Modifier.height(10.dp))
+                    Azkar.list.forEach { (zikr, count) ->
+                        var left by remember(zikr) { mutableIntStateOf(count) }
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = palette.card),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                                .border(1.dp, palette.cardBorder, RoundedCornerShape(18.dp))
+                                .bounceClick(enabled = left > 0) {
+                                    if (left > 0) {
+                                        left--; Effects.buzz(this@RingingActivity, 25)
+                                    }
+                                }
+                        ) {
+                            Row(Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(zikr, style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.onSky, modifier = Modifier.weight(1f))
+                                if (left == 0) Icon(Icons.Filled.Check, null,
+                                    tint = palette.accent)
+                                else Text("$left", style = MaterialTheme.typography.titleLarge,
+                                    color = palette.accent)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                Button(
+                    onClick = { finish() },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().height(58.dp)
+                ) { Text("ابدأ يومك", style = MaterialTheme.typography.titleMedium) }
+                Spacer(Modifier.height(16.dp))
             }
-            TaskType.SHAKE -> statusTv.text = "هزّ الجوال ${alarm.shakeCount} مرة! 📳 (0/${alarm.shakeCount})"
-            TaskType.STEPS -> statusTv.text = "امشِ ${alarm.stepsGoal} خطوة! 🚶 (0/${alarm.stepsGoal})"
+        }
+    }
+
+    /** قصاصات احتفال تنفجر مرة واحدة ثم تختفي (لا جسيمات دائمة فوق المحتوى). */
+    @Composable
+    private fun ConfettiBurst(palette: Palette) {
+        val progress = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { progress.animateTo(1f, tween(2200, easing = FastOutSlowInEasing)) }
+        val pieces = remember {
+            List(70) {
+                Triple(Random.nextFloat() * 360f, 0.35f + Random.nextFloat() * 0.65f,
+                    Random.nextInt(5))
+            }
+        }
+        val colors = listOf(palette.primary, palette.accent, Color(0xFFFFD54F),
+            Color(0xFF00E5A0), Color(0xFFFF2E97))
+        Canvas(Modifier.fillMaxSize()) {
+            val t = progress.value
+            if (t >= 1f) return@Canvas
+            val cx = size.width / 2; val cy = size.height * 0.32f
+            pieces.forEach { (ang, speed, ci) ->
+                val dist = speed * size.width * 0.55f * t
+                val x = cx + cos(Math.toRadians(ang.toDouble())).toFloat() * dist
+                val y = cy + sin(Math.toRadians(ang.toDouble())).toFloat() * dist +
+                    t * t * size.height * 0.35f
+                drawCircle(colors[ci].copy(alpha = 1f - t), 7f * (1f - t * 0.5f), Offset(x, y))
+            }
+        }
+    }
+
+    @Composable
+    private fun fieldColors(palette: Palette) = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.onSky, unfocusedTextColor = palette.onSky,
+        focusedBorderColor = palette.accent, unfocusedBorderColor = palette.cardBorder,
+        focusedContainerColor = palette.card, unfocusedContainerColor = palette.card,
+        focusedPlaceholderColor = palette.onSkyMuted,
+        unfocusedPlaceholderColor = palette.onSkyMuted
+    )
+
+    // ================= منطق المهام (كما هو) =================
+    private fun buildTask() {
+        when (taskType) {
+            TaskType.NONE -> { taskDone = true; status = "اضغط إيقاف لتبدأ يومك" }
+            TaskType.MATH -> { solved = 0; newMath() }
+            TaskType.PHRASE -> status = "اكتب العبارة التالية بالضبط لإيقاف المنبه:"
+            TaskType.SHAKE -> status = "هزّ الجوال ${alarm.shakeCount} مرة! (0/${alarm.shakeCount})"
+            TaskType.STEPS -> status = "امشِ ${alarm.stepsGoal} خطوة! (0/${alarm.stepsGoal})"
             TaskType.QR -> buildQrTask()
             TaskType.MEMORY -> startMemory()
         }
@@ -203,89 +589,51 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
             }
         }
         mathAnswer = a
-        statusTv.text = "حل المسألة لإيقاف المنبه 🧮 (${solved + 1}/${alarm.taskCount})"
-        taskBox.removeAllViews()
-        taskBox.addView(tv("= $q", 42f, theme.accent2, true))
-        val input = EditText(this).apply {
-            hint = "الجواب"; gravity = Gravity.CENTER; textSize = 26f
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-                android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
-        }
-        taskBox.addView(input)
-        taskBox.addView(Button(this).apply {
-            text = "تحقق ✔️"; textSize = 19f
-            setOnClickListener {
-                val v = input.text.toString().trim().toIntOrNull()
-                if (v == mathAnswer) {
-                    solved++; Effects.buzz(this@RingingActivity, 60)
-                    if (solved >= alarm.taskCount) completeTask() else newMath()
-                } else { shakeView(input); statusTv.text = "غلط! ركّز يا بطل 💪 (${solved + 1}/${alarm.taskCount})" }
-            }
-        })
+        mathQuestion = q
+        status = "حل المسألة لإيقاف المنبه (${solved + 1}/${alarm.taskCount})"
     }
 
     private fun startMemory() {
         val len = 3 + alarm.taskLevel
         memorySeq = List(len) { Random.nextInt(4) }
-        memoryInput.clear(); memoryShowing = true
-        statusTv.text = "احفظ تسلسل الألوان… 🧠"
-        taskBox.removeAllViews()
-        val colors = listOf(Color.parseColor("#FF2E97"), Color.parseColor("#00E5FF"),
-            Color.parseColor("#FFD54F"), Color.parseColor("#00E5A0"))
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val cells = colors.map { c ->
-            View(this).apply {
-                setBackgroundColor(c); alpha = 0.35f
-                layoutParams = LinearLayout.LayoutParams(150, 150).apply { setMargins(10, 10, 10, 10) }
-            }
-        }
-        cells.forEach { grid.addView(it) }
-        taskBox.addView(grid)
+        memoryInput.clear(); memoryShowing = true; memoryProgress = 0; memoryLit = -1
+        status = "احفظ تسلسل الألوان…"
         memorySeq.forEachIndexed { i, idx ->
-            handler.postDelayed({ cells[idx].alpha = 1f }, 700L * (i + 1))
-            handler.postDelayed({ cells[idx].alpha = 0.35f }, 700L * (i + 1) + 450)
+            handler.postDelayed({ memoryLit = idx }, 700L * (i + 1))
+            handler.postDelayed({ if (memoryLit == idx) memoryLit = -1 }, 700L * (i + 1) + 450)
         }
         handler.postDelayed({
             memoryShowing = false
-            statusTv.text = "الحين كرّر التسلسل بالضغط على الألوان 👆"
-            cells.forEachIndexed { idx, cell ->
-                cell.setOnClickListener {
-                    if (memoryShowing || taskDone) return@setOnClickListener
-                    cell.alpha = 1f
-                    handler.postDelayed({ cell.alpha = 0.35f }, 260)
-                    Effects.buzz(this, 35)
-                    memoryInput.add(idx)
-                    val pos = memoryInput.size - 1
-                    if (memoryInput[pos] != memorySeq[pos]) {
-                        statusTv.text = "غلط! نعيد من جديد 🧠"
-                        handler.postDelayed({ startMemory() }, 900)
-                    } else if (memoryInput.size == memorySeq.size) completeTask()
-                    else statusTv.text = "أحسنت… (${memoryInput.size}/${memorySeq.size})"
-                }
-            }
+            status = "الحين كرّر التسلسل بالضغط على الألوان"
         }, 700L * (memorySeq.size + 1))
     }
 
-    private fun shakeView(v: View) {
-        v.animate().translationX(26f).setDuration(55).withEndAction {
-            v.animate().translationX(-26f).setDuration(55).withEndAction {
-                v.animate().translationX(0f).setDuration(55).start()
-            }.start()
-        }.start()
-        Effects.buzz(this, 120)
+    private fun onMemoryTap(idx: Int) {
+        if (memoryShowing || taskDone) return
+        memoryLit = idx
+        handler.postDelayed({ if (memoryLit == idx) memoryLit = -1 }, 260)
+        Effects.buzz(this, 35)
+        memoryInput.add(idx)
+        memoryProgress = memoryInput.size
+        val pos = memoryInput.size - 1
+        if (memoryInput[pos] != memorySeq[pos]) {
+            status = "غلط! نعيد من جديد"
+            handler.postDelayed({ startMemory() }, 900)
+        } else if (memoryInput.size == memorySeq.size) completeTask()
+        else status = "أحسنت… (${memoryInput.size}/${memorySeq.size})"
     }
 
     private fun completeTask() {
         taskDone = true
-        statusTv.text = "أنجزت المهمة يا أسطورة! 👑 اضغط إيقاف"
+        status = "أنجزت المهمة يا أسطورة! اضغط إيقاف"
         Effects.buzz(this, 200)
-        Toast.makeText(this, "✅ المهمة اكتملت", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "المهمة اكتملت", Toast.LENGTH_SHORT).show()
     }
 
     private fun tryStop() {
         if (!taskDone) {
-            statusTv.text = "أكمل المهمة أولًا يا بطل 💪"
-            shakeView(taskBox)
+            status = "أكمل المهمة أولًا يا بطل"
+            shakeTrigger++; Effects.buzz(this, 120)
             return
         }
         Store.recordWake(this, alarm.snoozeUsed)
@@ -293,7 +641,7 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
         alarm.snoozeUsed = 0; Store.upsert(this, alarm)
         RingingService.stop(this)
         Scheduler.scheduleWakeCheck(this, alarm)
-        showSuccess(snoozes)
+        successSnoozes = snoozes
     }
 
     private fun snooze() {
@@ -302,48 +650,33 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
         Store.upsert(this, alarm)
         Scheduler.scheduleSnooze(this, alarm)
         RingingService.stop(this)
-        Toast.makeText(this, "😴 غفوة ${alarm.snoozeMin} دقائق", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "غفوة ${alarm.snoozeMin} دقائق", Toast.LENGTH_SHORT).show()
         finish()
     }
 
     /** عجلة الحظ: تدور وتختار مهمة إيقاف عشوائية. */
-    private fun spinWheel(col: LinearLayout) {
-        val options = mutableListOf(TaskType.MATH, TaskType.PHRASE, TaskType.SHAKE, TaskType.MEMORY, TaskType.STEPS)
+    private fun spinWheel() {
+        status = "عجلة الحظ تدور… وش بتكون مهمتك اليوم؟"
+        wheelSpinning = true
+    }
+    private fun finishWheel() {
+        if (!wheelSpinning) return
+        val options = mutableListOf(TaskType.MATH, TaskType.PHRASE, TaskType.SHAKE,
+            TaskType.MEMORY, TaskType.STEPS)
         if (alarm.qrCode.isNotEmpty()) options.add(TaskType.QR)
-        val wheelTv = tv("🎡", 110f)
-        taskBox.addView(wheelTv)
-        statusTv.text = "عجلة الحظ تدور… وش بتكون مهمتك اليوم؟ 🎡"
-        if (Store.bool(this, "animations", true)) {
-            wheelTv.animate().rotationBy(1440f + Random.nextInt(360)).setDuration(2600)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .withEndAction {
-                    effectiveTask = options.random()
-                    statusTv.text = "مهمتك: ${taskType.icon} ${taskType.label}"
-                    handler.postDelayed({ buildTask(); startSensors() }, 900)
-                }.start()
-        } else {
-            effectiveTask = options.random()
-            statusTv.text = "مهمتك: ${taskType.icon} ${taskType.label}"
+        effectiveTask = options.random()
+        wheelChosen = effectiveTask
+        status = "مهمتك: ${taskType.label}"
+        handler.postDelayed({
+            wheelSpinning = false
             buildTask(); startSensors()
-        }
+        }, 900)
     }
 
     private fun buildQrTask() {
-        statusTv.text = "امسح رمز QR/الباركود المسجل (المطبخ/الحمام) 📷"
-        taskBox.removeAllViews()
-        taskBox.addView(Button(this).apply {
-            text = "📷 افتح الكاميرا وامسح"; textSize = 20f
-            setOnClickListener { launchScan() }
-        })
-        val fallback = Button(this).apply {
-            text = "تعذّر المسح؟ مهمة بديلة 🧮"; isEnabled = false
-            setOnClickListener {
-                effectiveTask = TaskType.MATH; solved = 0; buildTask()
-            }
-        }
-        taskBox.addView(fallback)
-        // بديل احتياطي بعد 90 ثانية حتى لا يعلق المنبه للأبد
-        handler.postDelayed({ fallback.isEnabled = true }, 90000)
+        status = "امسح رمز QR/الباركود المسجل (المطبخ/الحمام)"
+        qrFallbackEnabled = false
+        handler.postDelayed({ qrFallbackEnabled = true }, 90000)
     }
 
     private fun launchScan() {
@@ -351,7 +684,7 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
             if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 7001)
-                statusTv.text = "نحتاج إذن الكاميرا لمسح الرمز 📷"
+                status = "نحتاج إذن الكاميرا لمسح الرمز"
                 return
             }
             IntentIntegrator(this).apply {
@@ -362,7 +695,7 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
             }
         } catch (e: Exception) {
             Stability.record(this, "مسح QR", e)
-            statusTv.text = "تعذّر فتح الماسح، استخدم المهمة البديلة 🧮"
+            status = "تعذّر فتح الماسح، استخدم المهمة البديلة"
             effectiveTask = TaskType.MATH; solved = 0; buildTask()
         }
     }
@@ -373,65 +706,19 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
         if (result != null) {
             val contents = result.contents
             when {
-                contents == null -> statusTv.text = "أُلغي المسح، حاول مرة ثانية 📷"
+                contents == null -> status = "أُلغي المسح، حاول مرة ثانية"
                 contents == alarm.qrCode -> completeTask()
                 else -> {
                     qrFails++
-                    statusTv.text = "هذا مو الرمز المسجل! ($qrFails) امسح رمز المطبخ/الحمام الصحيح 📷"
-                    shakeView(taskBox)
+                    status = "هذا مو الرمز المسجل! ($qrFails) امسح رمز المطبخ/الحمام الصحيح"
+                    shakeTrigger++
                     if (qrFails >= 3) {
-                        statusTv.text = "ثلاث محاولات خاطئة: مهمة رياضية بديلة 🧮"
+                        status = "ثلاث محاولات خاطئة: مهمة رياضية بديلة"
                         effectiveTask = TaskType.MATH; solved = 0; buildTask()
                     }
                 }
             }
         } else super.onActivityResult(requestCode, resultCode, data)
-    }
-
-    /** بعد الإيقاف: رسالة الليل + أذكار الصباح بعدّاد + حالة الرفيق. */
-    private fun showSuccess(snoozes: Int) {
-        val root = FrameLayout(this)
-        root.addView(AnimatedBackgroundView(this).apply {
-            theme = this@RingingActivity.theme; style = Store.bgStyle(this@RingingActivity)
-            animationsOn = Store.bool(this@RingingActivity, "animations", true)
-        }, FrameLayout.LayoutParams(-1, -1))
-        val scroll = ScrollView(this)
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(48, 80, 48, 60)
-        }
-        val (emoji, stage) = Unlocks.companionStage(this)
-        col.addView(tv(emoji, 90f))
-        col.addView(tv("صحيت يا أسطورة! 👑", 32f, theme.accent2, true))
-        col.addView(tv("رفيقك: $stage • مستوى ${Unlocks.level(this)} • سلسلة ${Store.int(this, "wake_streak", 0)} يوم", 17f))
-        if (snoozes == 0) col.addView(tv("بدون غفوة! رفيقك نما اليوم 🌱", 17f, theme.accent))
-        else col.addView(tv("غفوات اليوم: $snoozes — رفيقك ذبل شوي، بكرة أفضل 💪", 16f))
-        val nightMsg = Store.str(this, "night_message")
-        if (nightMsg.isNotEmpty()) {
-            col.addView(tv("💌 رسالتك من الليل:", 18f, theme.accent, true))
-            col.addView(tv(nightMsg, 22f, theme.text, true))
-        }
-        if (Store.bool(this, "azkar_on", true)) {
-            col.addView(tv("🤲 أذكار الصباح", 24f, theme.accent2, true))
-            Azkar.list.forEach { (zikr, count) ->
-                var left = count
-                val btn = Button(this).apply {
-                    text = "$zikr\n($left)"; textSize = 17f
-                    setOnClickListener {
-                        if (left > 0) { left--; text = "$zikr\n($left)"; Effects.buzz(this@RingingActivity, 25) }
-                        if (left == 0) { text = "✅ $zikr"; isEnabled = false }
-                    }
-                }
-                col.addView(btn)
-            }
-        }
-        col.addView(Button(this).apply {
-            text = "ابدأ يومك 🚀"; textSize = 21f
-            setOnClickListener { finish() }
-        })
-        scroll.addView(col)
-        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
     }
 
     private fun startSensors() {
@@ -446,7 +733,6 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
             if (taskType == TaskType.STEPS &&
                 sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) == null &&
                 sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) == null) {
-                // بديل: عدّ الهزات القوية كخطوات
                 sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
                     sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
                 }
@@ -461,13 +747,13 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
                 val total = event.values[0]
                 if (stepBaseline < 0) stepBaseline = total
                 steps = (total - stepBaseline).toInt().coerceAtLeast(0)
-                statusTv.text = "امشِ ${alarm.stepsGoal} خطوة! 🚶 ($steps/${alarm.stepsGoal})"
+                status = "امشِ ${alarm.stepsGoal} خطوة! ($steps/${alarm.stepsGoal})"
                 if (steps >= alarm.stepsGoal) completeTask()
                 return
             }
             if (event.sensor.type == Sensor.TYPE_STEP_DETECTOR) {
                 steps++
-                statusTv.text = "امشِ ${alarm.stepsGoal} خطوة! 🚶 ($steps/${alarm.stepsGoal})"
+                status = "امشِ ${alarm.stepsGoal} خطوة! ($steps/${alarm.stepsGoal})"
                 if (steps >= alarm.stepsGoal) completeTask()
                 return
             }
@@ -478,11 +764,11 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
                 lastShakeAt = now
                 if (taskType == TaskType.SHAKE) {
                     shakes++
-                    statusTv.text = "هزّ الجوال ${alarm.shakeCount} مرة! 📳 ($shakes/${alarm.shakeCount})"
+                    status = "هزّ الجوال ${alarm.shakeCount} مرة! ($shakes/${alarm.shakeCount})"
                     if (shakes >= alarm.shakeCount) completeTask()
                 } else if (taskType == TaskType.STEPS) {
                     steps++
-                    statusTv.text = "امشِ ${alarm.stepsGoal} خطوة! 🚶 ($steps/${alarm.stepsGoal})"
+                    status = "امشِ ${alarm.stepsGoal} خطوة! ($steps/${alarm.stepsGoal})"
                     if (steps >= alarm.stepsGoal) completeTask()
                 }
             }
@@ -493,7 +779,7 @@ class RingingActivity : AppCompatActivity(), SensorEventListener {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        Toast.makeText(this, "أكمل المهمة أو خذ غفوة 😴", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "أكمل المهمة أو خذ غفوة", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {
