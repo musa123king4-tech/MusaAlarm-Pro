@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -1040,7 +1041,6 @@ fun PrayerRemindersCard(palette: Palette) {
 fun SettingsPage(
     palette: Palette,
     onThemeChange: (AlarmTheme) -> Unit,
-    onOpenTools: () -> Unit,
     onAlarmsChanged: () -> Unit,
     onAnimationsChange: (Boolean) -> Unit = {},
     onAppearanceChange: (AppearanceMode, BgMode, Float, Float) -> Unit = { _, _, _, _ -> },
@@ -1180,29 +1180,6 @@ fun SettingsPage(
             }
         }
 
-        item {
-            Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                    .background(palette.primary.copy(alpha = 0.20f))
-                    .bounceClick { onOpenTools() }
-                    .padding(20.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Build, null, tint = palette.accent,
-                        modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("الأدوات", style = MaterialTheme.typography.titleLarge,
-                            color = palette.onSky)
-                        Text("مؤقّت وساعة إيقاف وقيلولة سريعة",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.onSkyMuted)
-                    }
-                    Icon(Icons.Filled.Timer, null, tint = palette.onSkyMuted)
-                }
-            }
-        }
-
         item { LiveInfoCard(palette, onWeatherRefresh) }
 
         item { HealthCard(palette) }
@@ -1243,7 +1220,7 @@ fun SettingsPage(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("منبّه موسى الأسطوري v1.4 • تطبيق مستقل، مو تطبيق نظام",
+                Text("منبّه موسى الأسطوري v1.5 • تطبيق مستقل، مو تطبيق نظام",
                     style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
@@ -1771,7 +1748,11 @@ fun HealthCard(palette: Palette) {
 /** حالة الأدوات تبقى حيّة أثناء التنقل بين الصفحات. */
 object ToolsState {
     var timerEndAt by mutableLongStateOf(0L)
+    var timerTotalMs by mutableLongStateOf(0L)
+    var timerLeftMs by mutableLongStateOf(0L)
     var timerLabel by mutableStateOf("00:00")
+    var napEndAt by mutableLongStateOf(0L)
+    var napLabel by mutableStateOf("")
     var swRunning by mutableStateOf(false)
     var swStart = 0L
     var swAccum by mutableLongStateOf(0L)
@@ -1781,17 +1762,20 @@ object ToolsState {
         if (timerEndAt > 0) {
             val left = timerEndAt - System.currentTimeMillis()
             if (left <= 0) {
-                timerEndAt = 0
+                timerEndAt = 0; timerLeftMs = 0
                 timerLabel = "انتهى المؤقّت"
                 Effects.previewMelody(ctx, Melody.BELL)
                 Effects.previewVibrate(ctx, VibratePattern.STRONG)
                 Notify.info(ctx, "انتهى المؤقّت", "خلص وقتك يا بطل")
             } else {
+                timerLeftMs = left
                 val s = left / 1000
                 timerLabel = String.format("%02d:%02d", s / 60, s % 60)
             }
         }
-        if (swRunning) swAccum = swAccum // إعادة رسم عبر tick الخارجي
+        if (napEndAt > 0 && System.currentTimeMillis() >= napEndAt) {
+            napEndAt = 0; napLabel = ""
+        }
     }
 
     fun swElapsed(): Long =
@@ -1803,175 +1787,307 @@ object ToolsState {
     }
 }
 
+enum class CompanionMode { IDLE, RUN, SLEEP }
+
+/**
+ * الرفيق يتفاعل مع الأداة: يجري مع المؤقّت وساعة الإيقاف، وينام على سرير
+ * مع القيلولة. الحركة خطوات 120ms داخل هذا المكوّن الصغير فقط،
+ * فلا إعادة تركيب للقائمة ولا تقطيع تمرير.
+ */
 @Composable
-fun ToolsScreen(palette: Palette, animationsOn: Boolean, onBack: () -> Unit) {
+private fun ToolsCompanion(palette: Palette, mode: CompanionMode, animationsOn: Boolean, caption: String) {
     val ctx = LocalContext.current
-    // نبضة أعشار الثانية معزولة في نص ساعة الإيقاف فقط (StopwatchText)،
-    // كانت هنا تعيد تركيب صفحة الأدوات كاملة 20 مرة بالثانية
-    Box(Modifier.fillMaxSize()) {
-        SkyBackground(palette, animationsOn)
-        LazyColumn(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, "رجوع", tint = palette.onSky)
+    val pts = remember { Store.int(ctx, "companion_points", 0) }
+    var phase by remember { mutableFloatStateOf(0f) }
+    if (animationsOn && mode != CompanionMode.IDLE)
+        androidx.compose.runtime.LaunchedEffect(mode) {
+            var t = 0f
+            while (true) { kotlinx.coroutines.delay(120); t += 0.12f; phase = t }
+        }
+    Row(
+        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Box(Modifier.size(width = 150.dp, height = 104.dp), contentAlignment = Alignment.BottomCenter) {
+            val bounce = if (mode == CompanionMode.RUN && animationsOn)
+                -kotlin.math.abs(sin(phase * 9f)) * 10f else 0f
+            val breathe = if (mode == CompanionMode.SLEEP && animationsOn)
+                sin(phase * 2.2f) * 2.5f else 0f
+            // أرجل تجري / سرير ينام عليه
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width; val h = size.height
+                if (mode == CompanionMode.RUN) {
+                    val swing = if (animationsOn) sin(phase * 9f) else 0f
+                    listOf(-1f, 1f).forEach { side ->
+                        val hipX = w / 2 + side * w * 0.07f
+                        val footX = hipX + side * swing * w * 0.16f
+                        drawLine(palette.primary, Offset(hipX, h * 0.82f + bounce),
+                            Offset(footX, h * 0.98f), strokeWidth = w * 0.035f, cap = StrokeCap.Round)
+                        drawCircle(palette.accent, w * 0.028f, Offset(footX, h * 0.98f))
                     }
-                    Spacer(Modifier.width(4.dp))
-                    Column {
-                        Text("الأدوات", style = MaterialTheme.typography.headlineMedium,
-                            color = palette.onSky)
-                        Text("قيلولة ومؤقّت وساعة إيقاف",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.onSkyMuted)
+                    // خطوط سرعة
+                    for (i in 0 until 3) {
+                        val y = h * (0.35f + i * 0.18f)
+                        val len = w * (0.10f + 0.05f * ((phase * 3 + i) % 1f))
+                        drawLine(palette.accent.copy(alpha = 0.55f),
+                            Offset(w * 0.06f, y), Offset(w * 0.06f + len, y),
+                            strokeWidth = w * 0.02f, cap = StrokeCap.Round)
+                    }
+                } else if (mode == CompanionMode.SLEEP) {
+                    // سرير: قاعدة وبطانية ووسادة
+                    drawRoundRect(palette.primary.copy(alpha = 0.85f),
+                        topLeft = Offset(w * 0.08f, h * 0.80f), size = Size(w * 0.84f, h * 0.10f),
+                        cornerRadius = CornerRadius(w * 0.04f, w * 0.04f))
+                    drawRoundRect(palette.accent.copy(alpha = 0.75f),
+                        topLeft = Offset(w * 0.30f, h * 0.70f), size = Size(w * 0.62f, h * 0.13f),
+                        cornerRadius = CornerRadius(w * 0.05f, w * 0.05f))
+                    drawRoundRect(Color.White.copy(alpha = 0.92f),
+                        topLeft = Offset(w * 0.10f, h * 0.66f), size = Size(w * 0.24f, h * 0.15f),
+                        cornerRadius = CornerRadius(w * 0.05f, w * 0.05f))
+                    listOf(w * 0.14f, w * 0.86f).forEach { x ->
+                        drawLine(palette.primary, Offset(x, h * 0.90f), Offset(x, h * 0.99f),
+                            strokeWidth = w * 0.03f, cap = StrokeCap.Round)
                     }
                 }
             }
+            CompanionAvatar(palette, pts, animationsOn,
+                Modifier.size(if (mode == CompanionMode.SLEEP) 78.dp else 88.dp)
+                    .offset(y = (bounce + breathe - if (mode == CompanionMode.SLEEP) 16f else 12f).dp))
+            if (mode == CompanionMode.SLEEP) {
+                val z = if (animationsOn) (phase % 2.4f) / 2.4f else 0.4f
+                Text("Z", style = MaterialTheme.typography.titleLarge, color = palette.accent,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .offset(x = (-14).dp, y = (18 - z * 16).dp))
+                Text("z", style = MaterialTheme.typography.titleMedium,
+                    color = palette.accent.copy(alpha = 0.7f),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .offset(x = (-34).dp, y = (34 - z * 12).dp))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(caption, style = MaterialTheme.typography.bodyMedium, color = palette.accent,
+            modifier = Modifier.weight(1f))
+    }
+}
 
-            item {
-                SoftCard(palette) {
-                    CardHead(palette, Icons.Filled.Hotel, "قيلولة سريعة", "منبه بعد مدة تختارها")
-                    Spacer(Modifier.height(14.dp))
-                    WrapChips(
-                        palette,
-                        listOf("10 دقائق", "20 دقيقة", "30 دقيقة", "45 دقيقة", "90 دقيقة"),
-                        selected = { false }
-                    ) { i ->
-                        val minutes = listOf(10, 20, 30, 45, 90)[i]
-                        val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, minutes) }
-                        val nap = AlarmItem(
-                            id = System.currentTimeMillis(),
-                            hour = cal.get(Calendar.HOUR_OF_DAY),
-                            minute = cal.get(Calendar.MINUTE),
-                            label = "قيلولة $minutes دقيقة", icon = "alarm", daysMask = 0,
-                            task = TaskType.NONE, torch = TorchMode.PULSE,
-                            melody = Melody.BIRDS
-                        )
-                        Store.upsert(ctx, nap)
-                        Scheduler.schedule(ctx, nap)
-                        Toast.makeText(
-                            ctx,
-                            "قيلولة $minutes دقيقة، تصحى ${fmtTime(nap.hour, nap.minute)}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
+/** حلقة دائرية فخمة: قوس يتناقص أو يدور حول الرقم، ونقطة مضيئة عند الطرف. */
+@Composable
+private fun RingDial(palette: Palette, progress: Float, label: String, sub: String) {
+    Box(Modifier.size(216.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = size.minDimension * 0.055f
+            val inset = stroke
+            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+            // علامات دقائق حول الحلقة
+            for (i in 0 until 60) {
+                val a = i * PI / 30
+                val r1 = size.minDimension / 2 - inset * 0.15f
+                val r2 = r1 - if (i % 5 == 0) stroke * 0.85f else stroke * 0.45f
+                drawLine(palette.onSkyMuted.copy(alpha = if (i % 5 == 0) 0.75f else 0.35f),
+                    Offset(center.x + sin(a).toFloat() * r1, center.y - cos(a).toFloat() * r1),
+                    Offset(center.x + sin(a).toFloat() * r2, center.y - cos(a).toFloat() * r2),
+                    strokeWidth = if (i % 5 == 0) 3.5f else 2f, cap = StrokeCap.Round)
             }
-
-            item {
-                SoftCard(palette) {
-                    CardHead(palette, Icons.Filled.Timer, "المؤقّت", "تنبيه صوتي واهتزاز عند الانتهاء")
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        ToolsState.timerLabel,
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp),
-                        color = palette.onSky, textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    WrapChips(
-                        palette,
-                        listOf("دقيقة", "5 دقائق", "10 دقائق", "25 دقيقة", "إيقاف"),
-                        selected = { false }
-                    ) { i ->
-                        if (i == 4) {
-                            ToolsState.timerEndAt = 0; ToolsState.timerLabel = "00:00"
-                        } else {
-                            val minutes = listOf(1, 5, 10, 25)[i]
-                            ToolsState.timerEndAt =
-                                System.currentTimeMillis() + minutes * 60000L
-                            ToolsState.timerLabel = String.format("%02d:00", minutes)
-                            Toast.makeText(ctx, "بدأ المؤقّت", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+            drawArc(palette.onSky.copy(alpha = 0.14f), -90f, 360f, false,
+                topLeft = Offset(inset, inset), size = arcSize,
+                style = Stroke(stroke, cap = StrokeCap.Round))
+            val sweep = progress.coerceIn(0f, 1f) * 360f
+            if (sweep > 0.5f) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        listOf(palette.primary, palette.accent, palette.primary)),
+                    startAngle = -90f, sweepAngle = sweep, useCenter = false,
+                    topLeft = Offset(inset, inset), size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round))
+                val endA = (-90f + sweep) * PI / 180
+                val r = size.minDimension / 2 - inset
+                drawCircle(Color.White, stroke * 0.42f,
+                    Offset(center.x + cos(endA).toFloat() * r, center.y + sin(endA).toFloat() * r))
+                drawCircle(palette.accent, stroke * 0.30f,
+                    Offset(center.x + cos(endA).toFloat() * r, center.y + sin(endA).toFloat() * r))
             }
-
-            item {
-                SoftCard(palette) {
-                    CardHead(palette, Icons.Filled.Timer, "ساعة الإيقاف", "مع تسجيل لفات")
-                    Spacer(Modifier.height(10.dp))
-                    StopwatchText(palette)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = {
-                                if (ToolsState.swRunning) {
-                                    ToolsState.swAccum +=
-                                        SystemClock.elapsedRealtime() - ToolsState.swStart
-                                    ToolsState.swRunning = false
-                                } else {
-                                    ToolsState.swStart = SystemClock.elapsedRealtime()
-                                    ToolsState.swRunning = true
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.primary
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).height(50.dp)
-                        ) {
-                            Icon(
-                                if (ToolsState.swRunning) Icons.Filled.Pause
-                                else Icons.Filled.PlayArrow, null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (ToolsState.swRunning) "إيقاف مؤقت" else "بدء")
-                        }
-                        Button(
-                            onClick = {
-                                if (ToolsState.swElapsed() > 0)
-                                    ToolsState.laps.add(0, ToolsState.swText())
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.primary.copy(alpha = 0.35f)
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).height(50.dp)
-                        ) { Text("لفة") }
-                        Button(
-                            onClick = {
-                                ToolsState.swRunning = false
-                                ToolsState.swAccum = 0
-                                ToolsState.laps.clear()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.primary.copy(alpha = 0.35f)
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).height(50.dp)
-                        ) {
-                            Icon(Icons.Filled.Stop, null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("تصفير")
-                        }
-                    }
-                    ToolsState.laps.forEachIndexed { i, lap ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("لفة ${ToolsState.laps.size - i}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.onSkyMuted, modifier = Modifier.weight(1f))
-                            Text(lap, style = MaterialTheme.typography.titleMedium,
-                                color = palette.onSky)
-                        }
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(8.dp)) }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
+                color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
+            if (sub.isNotEmpty())
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
         }
     }
 }
 
-/** نص ساعة الإيقاف وحده ينبض كل 50ms أثناء التشغيل فقط. */
+/** صفحة الأدوات الرئيسية: قيلولة ومؤقّت وساعة إيقاف، تبويب في الشريط السفلي. */
 @Composable
-private fun StopwatchText(palette: Palette) {
+fun ToolsPage(palette: Palette, animationsOn: Boolean) {
+    val ctx = LocalContext.current
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { PageTitle(palette, Icons.Filled.Timer, "الأدوات", "قيلولة ومؤقّت وساعة إيقاف") }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Hotel, "قيلولة سريعة", "منبه بعد مدة تختارها")
+                Spacer(Modifier.height(8.dp))
+                val napping = ToolsState.napEndAt > System.currentTimeMillis()
+                ToolsCompanion(palette,
+                    if (napping) CompanionMode.SLEEP else CompanionMode.IDLE, animationsOn,
+                    if (napping) "رفيقك نايم معك… يصحى ${ToolsState.napLabel} ويوقّظك"
+                    else "اختر مدة وأنام معك، وأصحى أوقّظك")
+                Spacer(Modifier.height(10.dp))
+                WrapChips(
+                    palette,
+                    listOf("10 دقائق", "20 دقيقة", "30 دقيقة", "45 دقيقة", "90 دقيقة"),
+                    selected = { false }
+                ) { i ->
+                    val minutes = listOf(10, 20, 30, 45, 90)[i]
+                    val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, minutes) }
+                    val nap = AlarmItem(
+                        id = System.currentTimeMillis(),
+                        hour = cal.get(Calendar.HOUR_OF_DAY),
+                        minute = cal.get(Calendar.MINUTE),
+                        label = "قيلولة $minutes دقيقة", icon = "alarm", daysMask = 0,
+                        task = TaskType.NONE, torch = TorchMode.PULSE,
+                        melody = Melody.BIRDS
+                    )
+                    Store.upsert(ctx, nap)
+                    Scheduler.schedule(ctx, nap)
+                    ToolsState.napEndAt = cal.timeInMillis
+                    ToolsState.napLabel = fmtTime(nap.hour, nap.minute)
+                    Toast.makeText(
+                        ctx,
+                        "قيلولة $minutes دقيقة، تصحى ${fmtTime(nap.hour, nap.minute)}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Timer, "المؤقّت", "تنبيه صوتي واهتزاز عند الانتهاء")
+                Spacer(Modifier.height(8.dp))
+                val running = ToolsState.timerEndAt > 0
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    RingDial(palette,
+                        progress = if (ToolsState.timerTotalMs > 0)
+                            ToolsState.timerLeftMs.toFloat() / ToolsState.timerTotalMs else 0f,
+                        label = ToolsState.timerLabel,
+                        sub = if (running) "رفيقك يجري مع الوقت" else "اختر مدة ويبدأ الجري")
+                }
+                ToolsCompanion(palette,
+                    if (running) CompanionMode.RUN else CompanionMode.IDLE, animationsOn,
+                    if (running) "أجري معك لين يخلص المؤقّت!" else "جاهز أجري معك")
+                Spacer(Modifier.height(10.dp))
+                WrapChips(
+                    palette,
+                    listOf("دقيقة", "5 دقائق", "10 دقائق", "25 دقيقة", "إيقاف"),
+                    selected = { false }
+                ) { i ->
+                    if (i == 4) {
+                        ToolsState.timerEndAt = 0; ToolsState.timerLeftMs = 0
+                        ToolsState.timerTotalMs = 0; ToolsState.timerLabel = "00:00"
+                    } else {
+                        val minutes = listOf(1, 5, 10, 25)[i]
+                        ToolsState.timerTotalMs = minutes * 60000L
+                        ToolsState.timerLeftMs = ToolsState.timerTotalMs
+                        ToolsState.timerEndAt =
+                            System.currentTimeMillis() + minutes * 60000L
+                        ToolsState.timerLabel = String.format("%02d:00", minutes)
+                        Toast.makeText(ctx, "بدأ المؤقّت", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Timer, "ساعة الإيقاف", "مع تسجيل لفات")
+                Spacer(Modifier.height(8.dp))
+                StopwatchDial(palette)
+                ToolsCompanion(palette,
+                    if (ToolsState.swRunning) CompanionMode.RUN else CompanionMode.IDLE,
+                    animationsOn,
+                    if (ToolsState.swRunning) "أجري! سجّل لفة ونشوف سرعتك" else "اضغط بدء وأجري معك")
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            if (ToolsState.swRunning) {
+                                ToolsState.swAccum +=
+                                    SystemClock.elapsedRealtime() - ToolsState.swStart
+                                ToolsState.swRunning = false
+                            } else {
+                                ToolsState.swStart = SystemClock.elapsedRealtime()
+                                ToolsState.swRunning = true
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(50.dp)
+                    ) {
+                        Icon(
+                            if (ToolsState.swRunning) Icons.Filled.Pause
+                            else Icons.Filled.PlayArrow, null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (ToolsState.swRunning) "إيقاف مؤقت" else "بدء", maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            if (ToolsState.swElapsed() > 0)
+                                ToolsState.laps.add(0, ToolsState.swText())
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary.copy(alpha = 0.35f)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(50.dp)
+                    ) { Text("لفة", maxLines = 1) }
+                    Button(
+                        onClick = {
+                            ToolsState.swRunning = false
+                            ToolsState.swAccum = 0
+                            ToolsState.laps.clear()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary.copy(alpha = 0.35f)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp)
+                    ) {
+                        Icon(Icons.Filled.Stop, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("تصفير", maxLines = 1, softWrap = false)
+                    }
+                }
+                ToolsState.laps.forEachIndexed { i, lap ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("لفة ${ToolsState.laps.size - i}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.onSkyMuted, modifier = Modifier.weight(1f))
+                        Text(lap, style = MaterialTheme.typography.titleMedium,
+                            color = palette.onSky)
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+/** حلقة ساعة الإيقاف وحدها تنبض كل 50ms أثناء التشغيل فقط، وتدور كل دقيقة. */
+@Composable
+private fun StopwatchDial(palette: Palette) {
     var tick by remember { mutableLongStateOf(0L) }
     androidx.compose.runtime.LaunchedEffect(ToolsState.swRunning) {
         while (ToolsState.swRunning) {
@@ -1980,12 +2096,12 @@ private fun StopwatchText(palette: Palette) {
         }
     }
     @Suppress("UNUSED_EXPRESSION") tick
-    Text(
-        ToolsState.swText(),
-        style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp),
-        color = palette.onSky, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-    )
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        RingDial(palette,
+            progress = (ToolsState.swElapsed() % 60000L) / 60000f,
+            label = ToolsState.swText(),
+            sub = if (ToolsState.swRunning) "الحلقة تدور كل دقيقة" else "")
+    }
 }
 
 /** ساعة عقارب مرسومة للوقت الحالي (شكل الساعة من الإعدادات). */

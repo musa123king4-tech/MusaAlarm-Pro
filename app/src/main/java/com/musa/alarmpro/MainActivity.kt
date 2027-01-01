@@ -22,6 +22,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +58,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
@@ -86,6 +93,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -189,7 +197,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class NavItem(val label: String, val icon: ImageVector)
+private data class NavItem(val id: String, val label: String, val icon: ImageVector)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -200,8 +208,7 @@ private fun AlarmsRoot() {
         val custom = Store.customAccent(ctx)
         mutableStateOf(if (custom != 0) base.copy(accent = custom) else base)
     }
-    var tab by remember { mutableIntStateOf(0) }
-    var toolsOpen by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf("alarms") }
     // لا نبضة ثانية في الجذر: كانت تعيد تركيب الصفحة والقوائم كل ثانية أثناء التمرير.
     // العدّ التنازلي والساعة لهما نبضتهما المعزولة داخل مكوّناتهما الصغيرة.
     LaunchedEffect(Unit) {
@@ -283,16 +290,17 @@ private fun AlarmsRoot() {
                             style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
                         )
                     }
-                    IconButton(onClick = { toolsOpen = true }) {
-                        Icon(Icons.Filled.Build, "الأدوات", tint = palette.onSky)
+                    IconButton(onClick = { tab = "settings" }) {
+                        Icon(Icons.Filled.Settings, "الإعدادات",
+                            tint = if (tab == "settings") palette.accent else palette.onSky)
                     }
-                    if (tab == 0) {
+                    if (tab == "alarms") {
                         IconButton(onClick = { showSearch = !showSearch; if (!showSearch) search = "" }) {
                             Icon(Icons.Filled.Search, "بحث", tint = palette.onSky)
                         }
                     }
                 }
-                AnimatedVisibility(showSearch && tab == 0, enter = fadeIn() + slideInVertically(),
+                AnimatedVisibility(showSearch && tab == "alarms", enter = fadeIn() + slideInVertically(),
                     exit = fadeOut()) {
                     OutlinedTextField(
                         value = search, onValueChange = { search = it },
@@ -315,18 +323,18 @@ private fun AlarmsRoot() {
                         .sortedWith(compareBy({ it.hour }, { it.minute }))
                 }
 
-                if (tab != 0) {
+                if (tab != "alarms") {
                     Box(Modifier.weight(1f)) {
                         when (tab) {
-                            1 -> SleepPage(palette)
-                            2 -> CompanionPage(palette, animationsOn)
+                            "sleep" -> SleepPage(palette)
+                            "tools" -> ToolsPage(palette, animationsOn)
+                            "companion" -> CompanionPage(palette, animationsOn)
                             else -> SettingsPage(
                                 palette,
                                 onThemeChange = { t ->
                                     val custom = Store.customAccent(ctx)
                                     theme = if (custom != 0) t.copy(accent = custom) else t
                                 },
-                                onOpenTools = { toolsOpen = true },
                                 onAlarmsChanged = { reload() },
                                 onAnimationsChange = { animationsOn = it },
                                 onAppearanceChange = { a, b, t, o ->
@@ -394,7 +402,7 @@ private fun AlarmsRoot() {
                         }
                     }
                     // ===== رفيق مضغوط (من الخطة الأولى) =====
-                    item { Box(Modifier.bounceClick { tab = 2 }) { CompanionStrip(palette) } }
+                    item { Box(Modifier.bounceClick { tab = "companion" }) { CompanionStrip(palette) } }
                     item { SleepAssistantCard(palette, onVoiceClick = { showVoice = true }) }
                     item { SystemAlarmCard(palette) }
                     // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
@@ -458,11 +466,11 @@ private fun AlarmsRoot() {
                 }
 
                 // ===== شريط سفلي: أربع صفحات =====
-                BottomBar(palette, tab) { idx -> tab = idx }
+                BottomBar(palette, tab) { id -> tab = id }
             }
 
             // ===== زر إضافة عائم =====
-            if (tab == 0) FloatingActionButton(
+            if (tab == "alarms") FloatingActionButton(
                 onClick = {
                     editing = AlarmItem(hour = 7, minute = 0)
                     showSheet = true
@@ -474,7 +482,7 @@ private fun AlarmsRoot() {
                     .padding(end = 24.dp, bottom = 92.dp)
             ) { Icon(Icons.Filled.Add, "منبه جديد", Modifier.size(28.dp)) }
 
-            if (tab == 0) FloatingActionButton(
+            if (tab == "alarms") FloatingActionButton(
                 onClick = { showVoice = true },
                 containerColor = palette.accent, contentColor = Color.White,
                 shape = CircleShape,
@@ -507,11 +515,6 @@ private fun AlarmsRoot() {
                         ctx.startActivity(Intent(ctx, EditorActivity::class.java)
                             .putExtra("alarm_id", draft.id))
                     })
-            }
-
-            // ===== شاشة الأدوات المنفصلة =====
-            if (toolsOpen) {
-                ToolsScreen(palette, animationsOn) { toolsOpen = false; reload() }
             }
 
             // ===== ترحيب الصلاحيات خطوة خطوة (أول تشغيل) =====
@@ -645,39 +648,92 @@ private fun AlarmCard(
     }
 }
 
+/**
+ * الشريط السفلي قابل للتخصيص: ضغطة طويلة على أي خيار ثم سحبه
+ * لنقل مكانه، ويُحفظ الترتيب. الإعدادات فوق على اليسار لا هنا.
+ */
 @Composable
-private fun BottomBar(palette: Palette, selectedTab: Int, onPick: (Int) -> Unit) {
-    val items = listOf(
-        NavItem("المنبهات", Icons.Filled.Alarm),
-        NavItem("النوم", Icons.Filled.Bedtime),
-        NavItem("رفيقي", Icons.Filled.Pets),
-        NavItem("الإعدادات", Icons.Filled.Settings)
-    )
-    Row(
+private fun BottomBar(palette: Palette, selectedTab: String, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val all = remember {
+        listOf(
+            NavItem("alarms", "المنبهات", Icons.Filled.Alarm),
+            NavItem("sleep", "النوم", Icons.Filled.Bedtime),
+            NavItem("tools", "الأدوات", Icons.Filled.Timer),
+            NavItem("companion", "رفيقي", Icons.Filled.Pets)
+        )
+    }
+    var order by remember {
+        val saved = Store.str(ctx, "nav_order").split(",").filter { id -> all.any { it.id == id } }
+        mutableStateOf(saved + all.map { it.id }.filter { it !in saved })
+    }
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var itemW by remember { mutableIntStateOf(1) }
+    fun saveOrder() = Store.setStr(ctx, "nav_order", order.joinToString(","))
+    Column(
         Modifier.fillMaxWidth()
             .background(palette.phase.top.copy(alpha = 0.55f))
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceAround
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        items.forEachIndexed { i, item ->
-            val selected = i == selectedTab
-            val bg by animateColorAsState(
-                if (selected) palette.primary else Color.Transparent, label = "navBg")
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(bg)
-                    .bounceClick { onPick(i) }
-                    .padding(horizontal = 16.dp, vertical = 7.dp)
-            ) {
-                Icon(item.icon, item.label,
-                    tint = if (selected) Color.White else palette.onSkyMuted,
-                    modifier = Modifier.size(22.dp))
-                Text(item.label, style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) Color.White else palette.onSkyMuted)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+            order.forEach { id ->
+                val item = all.first { it.id == id }
+                val selected = id == selectedTab
+                val dragging = id == dragId
+                val bg by animateColorAsState(
+                    when {
+                        dragging -> palette.accent
+                        selected -> palette.primary
+                        else -> Color.Transparent
+                    }, label = "navBg")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                        .onSizeChanged { itemW = it.width }
+                        .zIndex(if (dragging) 1f else 0f)
+                        .offset { IntOffset(if (dragging) dragX.roundToInt() else 0, 0) }
+                        .clip(RoundedCornerShape(50))
+                        .background(bg)
+                        .pointerInput(id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { dragId = id; dragX = 0f },
+                                onDragEnd = { dragId = null; dragX = 0f; saveOrder() },
+                                onDragCancel = { dragId = null; dragX = 0f }
+                            ) { change, amount ->
+                                change.consume()
+                                dragX += amount.x
+                                val idx = order.indexOf(id)
+                                // في RTL السحب لليمين ينقل لموضع سابق بصريًا والعكس
+                                if (dragX > itemW / 2 && idx > 0) {
+                                    order = order.toMutableList().apply {
+                                        removeAt(idx); add(idx - 1, id)
+                                    }
+                                    dragX -= itemW
+                                } else if (dragX < -itemW / 2 && idx < order.lastIndex) {
+                                    order = order.toMutableList().apply {
+                                        removeAt(idx); add(idx + 1, id)
+                                    }
+                                    dragX += itemW
+                                }
+                            }
+                        }
+                        .bounceClick { onPick(id) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Icon(item.icon, item.label,
+                        tint = if (selected || dragging) Color.White else palette.onSkyMuted,
+                        modifier = Modifier.size(22.dp))
+                    Text(item.label, style = MaterialTheme.typography.labelMedium,
+                        color = if (selected || dragging) Color.White else palette.onSkyMuted,
+                        maxLines = 1)
+                }
             }
         }
+        Text("ضغطة طويلة على أي خيار واسحبه لترتيب الشريط",
+            style = MaterialTheme.typography.labelSmall, color = palette.onSkyMuted,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }
 }
 
