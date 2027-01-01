@@ -36,6 +36,11 @@
         </activity>
 
         <activity
+            android:name=".LegacyActivity"
+            android:exported="false"
+            android:label="أقسام إضافية" />
+
+        <activity
             android:name=".RingingActivity"
             android:exported="false"
             android:excludeFromRecents="true"
