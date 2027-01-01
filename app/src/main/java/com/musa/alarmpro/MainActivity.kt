@@ -202,16 +202,18 @@ private fun AlarmsRoot() {
     }
     var tab by remember { mutableIntStateOf(0) }
     var toolsOpen by remember { mutableStateOf(false) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // لا نبضة ثانية في الجذر: كانت تعيد تركيب الصفحة والقوائم كل ثانية أثناء التمرير.
+    // العدّ التنازلي والساعة لهما نبضتهما المعزولة داخل مكوّناتهما الصغيرة.
     LaunchedEffect(Unit) {
         while (true) {
-            nowMs = System.currentTimeMillis()
             ToolsState.tick(ctx)
             delay(1000)
         }
     }
-    val phase = DayPhase.now(Calendar.getInstance().apply { timeInMillis = nowMs }
-        .get(Calendar.HOUR_OF_DAY))
+    var phase by remember { mutableStateOf(DayPhase.now()) }
+    LaunchedEffect(Unit) {
+        while (true) { delay(60000); phase = DayPhase.now() }
+    }
     var appearance by remember { mutableStateOf(runCatching {
         AppearanceMode.valueOf(Store.str(ctx, "appearance", "SKY")) }.getOrDefault(AppearanceMode.SKY)) }
     var bgMode by remember { mutableStateOf(runCatching {
@@ -262,8 +264,8 @@ private fun AlarmsRoot() {
                         Text("منبّه موسى", style = MaterialTheme.typography.headlineMedium,
                             color = palette.onSky)
                         Text(
-                            remember(nowMs / 3600000) {
-                                SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date(nowMs)) +
+                            remember {
+                                SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date()) +
                                     " • ${LiveData.hijriToday()}"
                             } +
                                 (weather?.let { " • ${it.summary()}" } ?: " • ${phase.label}"),
@@ -305,7 +307,7 @@ private fun AlarmsRoot() {
                 if (tab != 0) {
                     Box(Modifier.weight(1f)) {
                         when (tab) {
-                            1 -> SleepPage(palette, nowMs)
+                            1 -> SleepPage(palette)
                             2 -> CompanionPage(palette, animationsOn)
                             else -> SettingsPage(
                                 palette,
@@ -330,6 +332,11 @@ private fun AlarmsRoot() {
                 ) {
                     // ===== المنبه القادم: خط كبير وعدّ تنازلي حي =====
                     item {
+                        // نبضة الثانية معزولة هنا: تعيد تركيب هذا العنوان فقط لا القائمة
+                        var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        LaunchedEffect(next?.second) {
+                            while (true) { nowMs = System.currentTimeMillis(); delay(1000) }
+                        }
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             when (remember { Store.clockStyle(ctx) }) {
@@ -371,7 +378,7 @@ private fun AlarmsRoot() {
                     // ===== رفيق مضغوط (من الخطة الأولى) =====
                     item { Box(Modifier.bounceClick { tab = 2 }) { CompanionStrip(palette) } }
                     item { SleepAssistantCard(palette, onVoiceClick = { showVoice = true }) }
-                    item { SystemAlarmCard(palette, nowMs) }
+                    item { SystemAlarmCard(palette) }
                     // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
                     item {
                         Column {
@@ -408,7 +415,7 @@ private fun AlarmsRoot() {
                             )
                         }
                     }
-                    items(visible, key = { it.id }) { alarm ->
+                    items(visible, key = { it.id }, contentType = { "alarm" }) { alarm ->
                         AlarmCard(palette, alarm,
                             onToggle = { v ->
                                 alarm.enabled = v
@@ -482,7 +489,7 @@ private fun AlarmsRoot() {
 
             // ===== شاشة الأدوات المنفصلة =====
             if (toolsOpen) {
-                ToolsScreen(palette, animationsOn, nowMs) { toolsOpen = false; reload() }
+                ToolsScreen(palette, animationsOn) { toolsOpen = false; reload() }
             }
 
             // ===== ترحيب الصلاحيات خطوة خطوة (أول تشغيل) =====
@@ -499,8 +506,8 @@ private fun AlarmsRoot() {
 @Composable
 private fun CompanionStrip(palette: Palette) {
     val ctx = LocalContext.current
-    val (_, stage) = Unlocks.companionStage(ctx)
-    val pts = Store.int(ctx, "companion_points", 0)
+    val (_, stage) = remember { Unlocks.companionStage(ctx) }
+    val pts = remember { Store.int(ctx, "companion_points", 0) }
     val nextAt = listOf(3, 10, 20, 35, 60).firstOrNull { pts < it } ?: 60
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -511,9 +518,9 @@ private fun CompanionStrip(palette: Palette) {
             Icon(Icons.Filled.Pets, null, tint = palette.accent, modifier = Modifier.size(32.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("رفيقك: $stage • مستوى ${Unlocks.level(ctx)}",
+                Text("رفيقك: $stage • مستوى ${remember { Unlocks.level(ctx) }}",
                     style = MaterialTheme.typography.titleMedium, color = palette.onSky)
-                Text("سلسلة ${Store.int(ctx, "wake_streak", 0)} يوم • صحوات ${Store.int(ctx, "wake_total", 0)}",
+                Text(remember { "سلسلة ${Store.int(ctx, "wake_streak", 0)} يوم • صحوات ${Store.int(ctx, "wake_total", 0)}" },
                     style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
@@ -545,14 +552,15 @@ private fun AlarmCard(
     onToggle: (Boolean) -> Unit, onClick: () -> Unit,
     onCopy: () -> Unit, onDelete: () -> Unit
 ) {
-    val alpha by animateFloatAsState(if (alarm.enabled) 1f else 0.55f,
+    val alphaState = animateFloatAsState(if (alarm.enabled) 1f else 0.55f,
         spring(stiffness = Spring.StiffnessLow), label = "alarmAlpha")
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = palette.card),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
+            .graphicsLayer { alpha = alphaState.value }
             .border(1.dp, palette.cardBorder, RoundedCornerShape(24.dp))
-            .alpha(alpha)
             .bounceClick { onClick() }
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {

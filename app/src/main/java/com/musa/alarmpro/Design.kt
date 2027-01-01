@@ -161,23 +161,24 @@ fun AlarmComposeTheme(palette: Palette, content: @Composable () -> Unit) {
 @Composable
 fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = Modifier) {
     // حركة الشمس بطيئة جدًا: تحديث مرة بالثانية يكفي، بدل إعادة رسم الشاشة كل إطار
-    var drift by androidx.compose.runtime.remember {
+    // الحالة تُقرأ داخل مرحلة الرسم فقط: تحديث الشمس لا يعيد تركيب أي محتوى
+    val driftState = androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableFloatStateOf(0.35f) }
     androidx.compose.runtime.LaunchedEffect(animationsOn) {
-        if (!animationsOn) { drift = 0.35f; return@LaunchedEffect }
+        if (!animationsOn) { driftState.floatValue = 0.35f; return@LaunchedEffect }
         var dir = 1f
         while (true) {
-            kotlinx.coroutines.delay(1000)
-            drift += dir / 90f
-            if (drift >= 1f) { drift = 1f; dir = -1f }
-            if (drift <= 0f) { drift = 0f; dir = 1f }
+            kotlinx.coroutines.delay(5000)
+            driftState.floatValue += dir / 18f
+            if (driftState.floatValue >= 1f) { driftState.floatValue = 1f; dir = -1f }
+            if (driftState.floatValue <= 0f) { driftState.floatValue = 0f; dir = 1f }
         }
     }
-    val t = drift
-    Box(modifier.fillMaxSize().background(
-        Brush.verticalGradient(listOf(palette.top, palette.bottom))
-    )) {
+    val skyBrush = remember(palette.top, palette.bottom) {
+        Brush.verticalGradient(listOf(palette.top, palette.bottom)) }
+    Box(modifier.fillMaxSize().background(skyBrush)) {
         Canvas(Modifier.fillMaxSize()) {
+            val t = driftState.floatValue
             val w = size.width; val h = size.height
             // مسار قوسي هادئ للشمس/القمر أعلى الشاشة
             // الشمس/القمر خلف المحتوى دائمًا وفي جهة بعيدة عن ترويسة RTL حتى لا تزاحم التاريخ

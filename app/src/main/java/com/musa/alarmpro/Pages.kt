@@ -153,6 +153,8 @@ fun SoftCard(palette: Palette, content: @Composable () -> Unit) {
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = palette.card),
+        // بلا ظل: الظلال على بطاقات شفافة فوق تدرّج مكلفة أثناء التمرير السريع
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(20.dp)) { content() }
@@ -310,7 +312,12 @@ private fun hoursLabel(c: Int): String {
 }
 
 @Composable
-fun SleepPage(palette: Palette, nowMs: Long) {
+fun SleepPage(palette: Palette) {
+    // وقت الحاسبة يتحدث كل دقيقة داخل الصفحة فقط، لا نبضة في الجذر
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(60000); nowMs = System.currentTimeMillis() }
+    }
     val ctx = LocalContext.current
     var sleepKind by remember { mutableStateOf(if (Effects.sleepPlayingNow()) "on" else "") }
     var sleepMin by remember { mutableIntStateOf(Store.int(ctx, "sleep_minutes", 30)) }
@@ -1492,14 +1499,10 @@ object ToolsState {
 }
 
 @Composable
-fun ToolsScreen(palette: Palette, animationsOn: Boolean, nowMs: Long, onBack: () -> Unit) {
+fun ToolsScreen(palette: Palette, animationsOn: Boolean, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    @Suppress("UNUSED_EXPRESSION") nowMs
-    var fastTick by remember { mutableLongStateOf(0L) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        while (true) { fastTick = SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(50) }
-    }
-    @Suppress("UNUSED_EXPRESSION") fastTick // ساعة الإيقاف بأعشار الثانية
+    // نبضة أعشار الثانية معزولة في نص ساعة الإيقاف فقط (StopwatchText)،
+    // كانت هنا تعيد تركيب صفحة الأدوات كاملة 20 مرة بالثانية
     Box(Modifier.fillMaxSize()) {
         SkyBackground(palette, animationsOn)
         LazyColumn(
@@ -1586,12 +1589,7 @@ fun ToolsScreen(palette: Palette, animationsOn: Boolean, nowMs: Long, onBack: ()
                 SoftCard(palette) {
                     CardHead(palette, Icons.Filled.Timer, "ساعة الإيقاف", "مع تسجيل لفات")
                     Spacer(Modifier.height(10.dp))
-                    Text(
-                        ToolsState.swText(),
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp),
-                        color = palette.onSky, textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    StopwatchText(palette)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
@@ -1664,6 +1662,25 @@ fun ToolsScreen(palette: Palette, animationsOn: Boolean, nowMs: Long, onBack: ()
             item { Spacer(Modifier.height(8.dp)) }
         }
     }
+}
+
+/** نص ساعة الإيقاف وحده ينبض كل 50ms أثناء التشغيل فقط. */
+@Composable
+private fun StopwatchText(palette: Palette) {
+    var tick by remember { mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(ToolsState.swRunning) {
+        while (ToolsState.swRunning) {
+            tick = SystemClock.elapsedRealtime()
+            kotlinx.coroutines.delay(50)
+        }
+    }
+    @Suppress("UNUSED_EXPRESSION") tick
+    Text(
+        ToolsState.swText(),
+        style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp),
+        color = palette.onSky, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 /** ساعة عقارب مرسومة للوقت الحالي (شكل الساعة من الإعدادات). */

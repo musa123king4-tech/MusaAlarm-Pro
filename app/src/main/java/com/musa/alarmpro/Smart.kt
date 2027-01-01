@@ -53,6 +53,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -428,7 +429,7 @@ fun SleepAssistantCard(palette: Palette, onApplied: () -> Unit = {}, onVoiceClic
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.onSky)
             }
         }
-        val lastCmd = Store.str(ctx, "last_voice_command")
+        val lastCmd = remember(refresh) { Store.str(ctx, "last_voice_command") }
         if (lastCmd.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text("آخر أمر فهمته: «$lastCmd»" +
@@ -790,8 +791,12 @@ object SystemLinks {
 }
 
 @Composable
-fun SystemAlarmCard(palette: Palette, nowMs: Long) {
+fun SystemAlarmCard(palette: Palette) {
     val ctx = LocalContext.current
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(60000); nowMs = System.currentTimeMillis() }
+    }
     val sys = remember(nowMs / 60000) { SystemLinks.nextSystemAlarm(ctx) }
     if (sys <= 0) return
     val cal = Calendar.getInstance().apply { timeInMillis = sys }
