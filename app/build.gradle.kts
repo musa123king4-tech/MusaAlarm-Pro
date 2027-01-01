@@ -52,11 +52,24 @@ val downloadAlarmSounds by tasks.registering {
         alarmSounds.forEach { (name, url) ->
             val out = rawDir.resolve(name)
             if (out.exists() && out.length() > 10000) return@forEach
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 30000; conn.readTimeout = 60000
-            conn.setRequestProperty("User-Agent", "MusaAlarmPro-build/1.0")
-            conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+            var lastError: Exception? = null
+            for (attempt in 1..6) {
+                try {
+                    val conn = URL(url).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 30000; conn.readTimeout = 60000
+                    conn.setRequestProperty("User-Agent", "MusaAlarmPro/1.0 (personal alarm app; build-time fetch of licensed sounds)")
+                    if (conn.responseCode == 429 || conn.responseCode >= 500) {
+                        val wait = (conn.getHeaderField("Retry-After")?.toLongOrNull() ?: (attempt * 15L)).coerceIn(10, 120)
+                        conn.disconnect(); Thread.sleep(wait * 1000); continue
+                    }
+                    check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode} for $name" }
+                    conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+                    lastError = null; break
+                } catch (e: Exception) { lastError = e; Thread.sleep(attempt * 10000L) }
+            }
+            if (lastError != null) throw lastError
             check(out.length() > 10000) { "فشل جلب التسجيل: $name" }
+            Thread.sleep(3000)
         }
     }
 }
