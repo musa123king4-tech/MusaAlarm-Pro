@@ -394,6 +394,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
             alarm.snoozeUsed = 0; Store.upsert(this, alarm)
         } catch (_: Exception) {}
         RingingService.stop(this)
+        try { WakeTasks.startSession(this, alarm.label) } catch (_: Exception) {}
         finish()
     }
 
@@ -592,6 +593,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(14.dp))
+                if (WakeTasksChecklist(palette)) Spacer(Modifier.height(14.dp))
                 Card(shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = palette.card),
                     modifier = Modifier.fillMaxWidth()
@@ -832,6 +834,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
             return
         }
         Store.recordWake(this, alarm.snoozeUsed, alarm.task != TaskType.NONE || alarm.wheel)
+        WakeTasks.startSession(this, alarm.label)
         val snoozes = alarm.snoozeUsed
         alarm.snoozeUsed = 0; Store.upsert(this, alarm)
         RingingService.stop(this)

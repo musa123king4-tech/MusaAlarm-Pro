@@ -356,6 +356,7 @@ private fun AlarmsRoot() {
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item { UpdateBanner(palette) }
+                    item { WakeTasksHomeCard(palette) }
                     // ===== المنبه القادم: خط كبير وعدّ تنازلي حي =====
                     item {
                         // نبضة الثانية معزولة هنا: تعيد تركيب هذا العنوان فقط لا القائمة

@@ -81,6 +81,7 @@ object Scheduler {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             am.cancel(pending(ctx, alarm, ACTION_RING, 1))
             am.cancel(pending(ctx, alarm, ACTION_PRE, 2))
+            am.cancel(pending(ctx, alarm, ACTION_RING, 3)) // غفوة معلّقة
         } catch (_: Exception) {}
     }
 
@@ -92,6 +93,7 @@ object Scheduler {
         }
         scheduleBedtime(ctx)
         runCatching { PrayerReminders.scheduleAll(ctx) }
+        runCatching { WakeTasks.scheduleReminder(ctx) }
     }
 
     fun scheduleBedtime(ctx: Context) {

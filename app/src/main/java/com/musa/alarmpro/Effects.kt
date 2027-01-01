@@ -295,6 +295,20 @@ object Notify {
             .setContentIntent(openApp(ctx)).setAutoCancel(true).build()
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(5002, n)
     }
+    /** تذكير بمهام الصحوات المتبقية. */
+    fun wakeTasks(ctx: Context, left: List<String>, urgentCount: Int = 0) {
+        channels(ctx)
+        val text = left.joinToString("\n") { "• $it" }
+        val n = NotificationCompat.Builder(ctx, CH_INFO)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle(
+                if (urgentCount > 0) "لازم تسويها: باقي $urgentCount مهمة مهمة مرة"
+                else "باقي عليك ${left.size} من مهام الصحوات")
+            .setContentText(left.firstOrNull() ?: "")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp(ctx)).setAutoCancel(true).build()
+        (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(5005, n)
+    }
     fun info(ctx: Context, title: String, text: String, id: Int = 5003) {
         channels(ctx)
         val n = NotificationCompat.Builder(ctx, CH_INFO)
