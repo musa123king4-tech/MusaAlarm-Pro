@@ -1,0 +1,1587 @@
+package com.musa.alarmpro
+
+import android.Manifest
+import android.app.NotificationManager
+import android.app.TimePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+// ===== مكوّنات مشتركة بنفس الهوية: شرح عنوان + سطر واحد، شرائح تلتف، أزرار ترتد =====
+
+@Composable
+fun PageTitle(palette: Palette, icon: ImageVector, title: String, sub: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(palette.primary.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = palette.accent, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.headlineMedium, color = palette.onSky)
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        }
+    }
+}
+
+@Composable
+fun SoftCard(palette: Palette, content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.card),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(20.dp)) { content() }
+    }
+}
+
+@Composable
+fun CardHead(palette: Palette, icon: ImageVector, title: String, sub: String = "") {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = palette.accent, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(9.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = palette.onSky)
+            if (sub.isNotEmpty())
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WrapChips(
+    palette: Palette,
+    options: List<String>,
+    selected: (Int) -> Boolean,
+    onPick: (Int) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEachIndexed { i, label ->
+            val sel = selected(i)
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(if (sel) palette.primary else palette.card)
+                    .border(1.dp, palette.cardBorder, RoundedCornerShape(50))
+                    .bounceClick { onPick(i) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    label, style = MaterialTheme.typography.labelLarge,
+                    color = if (sel) Color.White else palette.onSky
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SwitchRow(
+    palette: Palette, title: String, sub: String, checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+            if (sub.isNotEmpty())
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        }
+        Switch(
+            checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = palette.primary,
+                uncheckedThumbColor = palette.onSky.copy(alpha = 0.8f),
+                uncheckedTrackColor = palette.onSky.copy(alpha = 0.18f),
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
+    }
+}
+
+@Composable
+fun SliderRow(
+    palette: Palette, title: String, valueText: String,
+    value: Int, min: Int, max: Int, step: Int = 1,
+    onChange: (Int) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title, style = MaterialTheme.typography.titleMedium, color = palette.onSky,
+                modifier = Modifier.weight(1f)
+            )
+            Text(valueText, style = MaterialTheme.typography.titleMedium, color = palette.accent)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toInt().coerceIn(min, max)) },
+            valueRange = min.toFloat()..max.toFloat(),
+            steps = if (step > 1) ((max - min) / step - 1).coerceAtLeast(0) else 0,
+            colors = SliderDefaults.colors(
+                thumbColor = palette.accent,
+                activeTrackColor = palette.primary,
+                inactiveTrackColor = palette.onSky.copy(alpha = 0.18f)
+            )
+        )
+    }
+}
+
+@Composable
+fun PrimaryBtn(palette: Palette, text: String, icon: ImageVector? = null, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().height(54.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+fun fieldColors(palette: Palette) = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = palette.onSky, unfocusedTextColor = palette.onSky,
+    focusedBorderColor = palette.accent, unfocusedBorderColor = palette.cardBorder,
+    focusedContainerColor = palette.card, unfocusedContainerColor = palette.card,
+    focusedLabelColor = palette.accent, unfocusedLabelColor = palette.onSkyMuted,
+    cursorColor = palette.accent
+)
+
+/** اسم نظيف بلا إيموجي للعرض في المعاينات. */
+fun cleanName(s: String): String =
+    s.replace(Regex("[^\\p{L}\\p{N} ]"), "").replace(Regex(" +"), " ").trim()
+
+// ===== صفحة النوم =====
+
+private fun cycleLabel(c: Int): String = when (c) {
+    1 -> "دورة واحدة"
+    2 -> "دورتان"
+    else -> "$c دورات"
+}
+
+private fun hoursLabel(c: Int): String {
+    val whole = c * 3 / 2
+    val half = c % 2 == 1
+    return when {
+        whole == 0 -> "نصف ساعة"
+        whole == 1 && half -> "ساعة ونصف"
+        whole == 1 -> "ساعة"
+        whole == 2 && !half -> "ساعتان"
+        half -> "$whole ساعات ونصف"
+        else -> "$whole ساعات"
+    }
+}
+
+@Composable
+fun SleepPage(palette: Palette, nowMs: Long) {
+    val ctx = LocalContext.current
+    var sleepKind by remember { mutableStateOf(if (Effects.sleepPlayingNow()) "on" else "") }
+    var sleepMin by remember { mutableIntStateOf(Store.int(ctx, "sleep_minutes", 30)) }
+    var bedtimeOn by remember { mutableStateOf(Store.bool(ctx, "bedtime_on", false)) }
+    var bedHour by remember { mutableIntStateOf(Store.int(ctx, "bedtime_hour", 23)) }
+    var bedMin by remember { mutableIntStateOf(Store.int(ctx, "bedtime_min", 0)) }
+    var nightMsg by remember { mutableStateOf(Store.str(ctx, "night_message")) }
+    var azkarOn by remember { mutableStateOf(Store.bool(ctx, "azkar_on", true)) }
+    var dndOn by remember { mutableStateOf(Store.bool(ctx, "dnd_alarm", false)) }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { PageTitle(palette, Icons.Filled.Bedtime, "النوم", "نم زين واصحَ أسطورة") }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.DarkMode, "حاسبة دورات النوم", "إذا نمت الحين، اصحَ في نهاية دورة")
+                Spacer(Modifier.height(14.dp))
+                val base = Calendar.getInstance().apply { timeInMillis = nowMs }
+                (1..6).forEach { c ->
+                    val t = (base.clone() as Calendar).apply { add(Calendar.MINUTE, 14 + c * 90) }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            fmtTime(t.get(Calendar.HOUR_OF_DAY), t.get(Calendar.MINUTE)),
+                            style = MaterialTheme.typography.titleLarge, color = palette.onSky,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${cycleLabel(c)} • ${hoursLabel(c)}",
+                            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Waves, "أصوات النوم", "مطر أو بحر يطفي نفسه")
+                Spacer(Modifier.height(14.dp))
+                WrapChips(
+                    palette,
+                    listOf("مطر", "بحر", "إيقاف"),
+                    selected = { i ->
+                        (i == 0 && sleepKind == "rain") || (i == 1 && sleepKind == "sea")
+                    }
+                ) { i ->
+                    when (i) {
+                        0 -> {
+                            Effects.startSleepSound(ctx, "rain", sleepMin); sleepKind = "rain"
+                            Toast.makeText(ctx, "مطر لمدة $sleepMin دقيقة", Toast.LENGTH_SHORT).show()
+                        }
+                        1 -> {
+                            Effects.startSleepSound(ctx, "sea", sleepMin); sleepKind = "sea"
+                            Toast.makeText(ctx, "بحر لمدة $sleepMin دقيقة", Toast.LENGTH_SHORT).show()
+                        }
+                        else -> { Effects.stopSleepSound(); sleepKind = "" }
+                    }
+                }
+                SliderRow(palette, "إطفاء الصوت بعد", "$sleepMin دقيقة", sleepMin, 5, 120, 5) { v ->
+                    sleepMin = v; Store.setInt(ctx, "sleep_minutes", v)
+                }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Hotel, "موعد النوم", "تذكير لطيف قبل نومك")
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(palette, "تذكير بموعد النوم", "", bedtimeOn) { v ->
+                    bedtimeOn = v; Store.setBool(ctx, "bedtime_on", v)
+                    Scheduler.scheduleBedtime(ctx)
+                }
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(palette.primary.copy(alpha = 0.20f))
+                        .bounceClick {
+                            TimePickerDialog(ctx, { _, h, m ->
+                                bedHour = h; bedMin = m
+                                Store.setInt(ctx, "bedtime_hour", h)
+                                Store.setInt(ctx, "bedtime_min", m)
+                                Scheduler.scheduleBedtime(ctx)
+                            }, bedHour, bedMin, false).show()
+                        }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "موعد النوم: ${fmtTime(bedHour, bedMin)}",
+                        style = MaterialTheme.typography.titleLarge, color = palette.onSky
+                    )
+                }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Favorite, "رسالة الليل", "تطلع لك بعد إيقاف المنبه")
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = nightMsg, onValueChange = { nightMsg = it },
+                    placeholder = { Text("اكتب لنفسك كلمة تشجعك الصباح…") },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = fieldColors(palette),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                PrimaryBtn(palette, "حفظ الرسالة", Icons.Filled.Save) {
+                    Store.setStr(ctx, "night_message", nightMsg)
+                    Toast.makeText(ctx, "محفوظة، بتشوفها الصباح", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Spa, "بعد الاستيقاظ", "هدوء وأذكار")
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(palette, "أذكار الصباح بعد الإيقاف", "قائمة قصيرة بعدّاد", azkarOn) { v ->
+                    azkarOn = v; Store.setBool(ctx, "azkar_on", v)
+                }
+                SwitchRow(palette, "لا إزعاج إلا المنبه", "أثناء الرنين تُكتم بقية الإشعارات", dndOn) { v ->
+                    dndOn = v; Store.setBool(ctx, "dnd_alarm", v)
+                    val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    if (v && !nm.isNotificationPolicyAccessGranted) {
+                        runCatching {
+                            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+// ===== صفحة رفيقي =====
+
+@Composable
+fun CompanionPage(palette: Palette, animationsOn: Boolean) {
+    val ctx = LocalContext.current
+    val pts = Store.int(ctx, "companion_points", 0)
+    val (_, stage) = Unlocks.companionStage(ctx)
+    val streak = Store.int(ctx, "wake_streak", 0)
+    val total = Store.int(ctx, "wake_total", 0)
+    val clean = Store.int(ctx, "no_snooze_wakes", 0)
+    val snoozes = Store.int(ctx, "snooze_total", 0)
+    val nextAt = listOf(3, 10, 20, 35, 60).firstOrNull { pts < it } ?: 60
+
+    data class Ach(val title: String, val reward: String, val cur: Int, val target: Int)
+    val achievements = listOf(
+        Ach("سلسلة صحوة يومين", "نغمة الأسطورة", streak, 2),
+        Ach("سلسلة صحوة 3 أيام", "ثيم ذهبي ملكي", streak, 3),
+        Ach("5 صحوات بدون غفوة", "نغمة حفلة", clean, 5),
+        Ach("سلسلة صحوة 7 أيام", "ثيم جليد قطبي", streak, 7),
+        Ach("10 صحوات بدون غفوة", "ثيم بركان", clean, 10),
+        Ach("20 صحوة إجمالًا", "ثيم حلوى", total, 20)
+    )
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { PageTitle(palette, Icons.Filled.Spa, "رفيقي", "ينمو مع صحواتك بدون غفوة") }
+
+        item {
+            SoftCard(palette) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CompanionPlant(palette, pts, animationsOn, Modifier.size(230.dp))
+                    Text(stage, style = MaterialTheme.typography.headlineMedium, color = palette.onSky)
+                    Text(
+                        "مستوى ${Unlocks.level(ctx)} • نقاط النمو $pts",
+                        style = MaterialTheme.typography.bodyLarge, color = palette.onSkyMuted
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { (pts.toFloat() / nextAt).coerceIn(0f, 1f) },
+                        color = palette.accent, trackColor = palette.onSky.copy(alpha = 0.15f),
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (pts >= 60) "وصلت لأعلى مرحلة، شجرة أسطورية"
+                        else "باقي ${nextAt - pts} نقطة للمرحلة الجاية",
+                        style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatBox(palette, Icons.Filled.Whatshot, "$streak", "يوم سلسلة", Modifier.weight(1f))
+                StatBox(palette, Icons.Filled.CheckCircle, "$clean", "بدون غفوة", Modifier.weight(1f))
+                StatBox(palette, Icons.Filled.Bedtime, "$snoozes", "غفوة", Modifier.weight(1f))
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.EmojiEvents, "الإنجازات", "تفتح ثيمات وأصواتًا")
+                Spacer(Modifier.height(10.dp))
+                achievements.forEach { a ->
+                    val done = a.cur >= a.target
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 7.dp)
+                            .alpha(if (done) 1f else 0.75f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape)
+                                .background(if (done) palette.accent.copy(alpha = 0.25f)
+                                    else palette.onSky.copy(alpha = 0.10f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (done) Icons.Filled.Check else Icons.Filled.Lock, null,
+                                tint = if (done) palette.accent else palette.onSkyMuted,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.title, style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                            Text("يفتح: ${a.reward}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onSkyMuted)
+                            Spacer(Modifier.height(5.dp))
+                            LinearProgressIndicator(
+                                progress = { (a.cur.toFloat() / a.target).coerceIn(0f, 1f) },
+                                color = palette.primary,
+                                trackColor = palette.onSky.copy(alpha = 0.15f),
+                                modifier = Modifier.fillMaxWidth().height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text("${minOf(a.cur, a.target)}/${a.target}",
+                            style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun StatBox(
+    palette: Palette, icon: ImageVector, value: String, label: String, modifier: Modifier
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.card),
+        modifier = modifier
+    ) {
+        Column(
+            Modifier.padding(vertical = 16.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, null, tint = palette.accent, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = palette.onSky)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = palette.onSkyMuted)
+        }
+    }
+}
+
+/** رفيق مرسوم: بذرة تنمو نبتة ثم شجرة، يتمايل بهدوء. */
+@Composable
+fun CompanionPlant(palette: Palette, points: Int, animationsOn: Boolean, modifier: Modifier) {
+    val transition = rememberInfiniteTransition(label = "plant")
+    val sway by transition.animateFloat(
+        initialValue = -1f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
+        label = "sway"
+    )
+    val s = if (animationsOn) sway else 0f
+    val stageIdx = when {
+        points >= 60 -> 5; points >= 35 -> 4; points >= 20 -> 3
+        points >= 10 -> 2; points >= 3 -> 1; else -> 0
+    }
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val cx = w / 2
+        val groundY = h * 0.88f
+        val green = Color(0xFF2ECC71)
+        val darkGreen = Color(0xFF1E9E57)
+        val trunk = Color(0xFF8D5A2B)
+        // تربة
+        drawOval(
+            color = trunk.copy(alpha = 0.55f),
+            topLeft = Offset(cx - w * 0.30f, groundY - h * 0.035f),
+            size = Size(w * 0.60f, h * 0.07f)
+        )
+        val lean = s * w * 0.012f * (stageIdx + 1)
+        if (stageIdx == 0) {
+            // بذرة نائمة بعيون مغمضة
+            drawOval(
+                color = Color(0xFFB07B45),
+                topLeft = Offset(cx - w * 0.11f, groundY - h * 0.16f),
+                size = Size(w * 0.22f, h * 0.17f)
+            )
+            drawArc(
+                color = Color(0xFF5C3A17), startAngle = 15f, sweepAngle = 150f, useCenter = false,
+                topLeft = Offset(cx - w * 0.075f, groundY - h * 0.115f),
+                size = Size(w * 0.055f, h * 0.04f), style = Stroke(3.5f, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = Color(0xFF5C3A17), startAngle = 15f, sweepAngle = 150f, useCenter = false,
+                topLeft = Offset(cx + w * 0.02f, groundY - h * 0.115f),
+                size = Size(w * 0.055f, h * 0.04f), style = Stroke(3.5f, cap = StrokeCap.Round)
+            )
+            return@Canvas
+        }
+        val stemH = h * (0.16f + stageIdx * 0.085f)
+        val topX = cx + lean
+        val topY = groundY - stemH
+        // جذع/ساق منحنية
+        val stem = Path().apply {
+            moveTo(cx, groundY)
+            quadraticBezierTo(cx + lean * 0.3f, groundY - stemH * 0.55f, topX, topY)
+        }
+        drawPath(
+            stem, if (stageIdx >= 4) trunk else darkGreen,
+            style = Stroke(w * (0.018f + stageIdx * 0.008f), cap = StrokeCap.Round)
+        )
+        // أوراق جانبية بعدد يزيد مع المرحلة
+        val leaves = 1 + stageIdx
+        for (i in 0 until leaves) {
+            val f = 0.35f + 0.55f * i / maxOf(1, leaves - 1).toFloat()
+            val lx = cx + lean * f
+            val ly = groundY - stemH * f
+            val side = if (i % 2 == 0) -1f else 1f
+            val leafLen = w * (0.10f + stageIdx * 0.012f)
+            val leaf = Path().apply {
+                moveTo(lx, ly)
+                quadraticBezierTo(
+                    lx + side * leafLen * 0.7f, ly - leafLen * 0.55f,
+                    lx + side * leafLen, ly - leafLen * 0.15f
+                )
+                quadraticBezierTo(
+                    lx + side * leafLen * 0.45f, ly + leafLen * 0.10f, lx, ly
+                )
+                close()
+            }
+            drawPath(leaf, if (i % 2 == 0) green else darkGreen)
+        }
+        if (stageIdx >= 4) {
+            // تاج شجرة: دوائر خضراء متداخلة
+            val r = w * (0.16f + (stageIdx - 4) * 0.05f)
+            drawCircle(darkGreen, r, Offset(topX - r * 0.65f, topY + r * 0.25f))
+            drawCircle(darkGreen, r, Offset(topX + r * 0.65f, topY + r * 0.25f))
+            drawCircle(green, r * 1.08f, Offset(topX, topY - r * 0.35f))
+            drawCircle(green.copy(alpha = 0.75f), r * 0.62f,
+                Offset(topX - r * 0.35f, topY - r * 0.62f))
+            if (stageIdx >= 5) {
+                // ثمار ذهبية للشجرة الأسطورية
+                val fruit = Color(0xFFFFC400)
+                listOf(-0.7f to 0.1f, 0.55f to -0.25f, -0.15f to -0.75f, 0.8f to 0.35f)
+                    .forEach { (dx, dy) ->
+                        drawCircle(fruit, w * 0.022f, Offset(topX + dx * r, topY + dy * r))
+                    }
+            }
+        } else {
+            // برعم/زهرة في القمة
+            val r = w * (0.045f + stageIdx * 0.014f)
+            if (stageIdx >= 3) {
+                for (k in 0 until 6) {
+                    val ang = k * PI / 3 + s * 0.05
+                    drawCircle(
+                        palette.accent, r * 0.72f,
+                        Offset(topX + cos(ang).toFloat() * r, topY + sin(ang).toFloat() * r)
+                    )
+                }
+                drawCircle(Color(0xFFFFD54F), r * 0.62f, Offset(topX, topY))
+            } else {
+                drawCircle(green, r, Offset(topX, topY))
+                drawCircle(green.copy(alpha = 0.7f), r * 0.7f,
+                    Offset(topX - r * 0.8f, topY + r * 0.4f))
+            }
+        }
+        // وجه لطيف على الساق/التاج
+        val faceY = if (stageIdx >= 4) topY - h * 0.02f else groundY - stemH * 0.45f
+        val faceX = cx + lean * 0.8f
+        val eye = Color(0xFF14213D)
+        drawCircle(eye, w * 0.013f, Offset(faceX - w * 0.035f, faceY))
+        drawCircle(eye, w * 0.013f, Offset(faceX + w * 0.035f, faceY))
+        drawArc(
+            color = eye, startAngle = 20f, sweepAngle = 140f, useCenter = false,
+            topLeft = Offset(faceX - w * 0.032f, faceY + h * 0.008f),
+            size = Size(w * 0.064f, h * 0.045f), style = Stroke(3.5f, cap = StrokeCap.Round)
+        )
+    }
+}
+
+// ===== صفحة الإعدادات =====
+
+@Composable
+fun SettingsPage(
+    palette: Palette,
+    onThemeChange: (AlarmTheme) -> Unit,
+    onOpenTools: () -> Unit,
+    onAlarmsChanged: () -> Unit,
+    onAnimationsChange: (Boolean) -> Unit = {}
+) {
+    val ctx = LocalContext.current
+    var themeId by remember { mutableStateOf(Store.themeId(ctx)) }
+    var accent by remember { mutableIntStateOf(Store.customAccent(ctx)) }
+    var bg by remember { mutableStateOf(Store.bgStyle(ctx)) }
+    var clock by remember { mutableStateOf(Store.clockStyle(ctx)) }
+    var animations by remember { mutableStateOf(Store.bool(ctx, "animations", true)) }
+    var density by remember { mutableIntStateOf(Store.int(ctx, "density", 60)) }
+    var importText by remember { mutableStateOf("") }
+    var lastErr by remember { mutableStateOf(Stability.last(ctx)) }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { PageTitle(palette, Icons.Filled.Palette, "الإعدادات", "المظهر والموثوقية والنسخ") }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Palette, "الثيم", "بعضها يُفتح بالإنجازات")
+                Spacer(Modifier.height(14.dp))
+                ThemePreviewGrid(palette, themeId) { t ->
+                    if (!Unlocks.themeUnlocked(ctx, t.id)) {
+                        Toast.makeText(
+                            ctx, "يفتح عند: ${Unlocks.themeReq[t.id]?.label}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        themeId = t.id; Store.setTheme(ctx, t.id); onThemeChange(t)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("لون التمييز", style = MaterialTheme.typography.titleMedium,
+                    color = palette.onSky)
+                Spacer(Modifier.height(8.dp))
+                AccentRow(palette, accent) { c ->
+                    accent = c; Store.setCustomAccent(ctx, c)
+                    onThemeChange(Themes.byId(themeId))
+                }
+            }
+        }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Waves, "الخلفية والساعة", "معاينة قبل الاختيار")
+                Spacer(Modifier.height(14.dp))
+                BgPreviewGrid(palette, bg) { s -> bg = s; Store.setBg(ctx, s) }
+                Spacer(Modifier.height(14.dp))
+                ClockPreviewRow(palette, clock) { s -> clock = s; Store.setClock(ctx, s) }
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(palette, "الأنميشن", "حركات هادئة في كل الشاشات", animations) { v ->
+                    animations = v; Store.setBool(ctx, "animations", v); onAnimationsChange(v)
+                }
+                SliderRow(palette, "كثافة الجسيمات", "$density", density, 10, 140, 5) { v ->
+                    density = v; Store.setInt(ctx, "density", v)
+                }
+            }
+        }
+
+        item {
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                    .background(palette.primary.copy(alpha = 0.20f))
+                    .bounceClick { onOpenTools() }
+                    .padding(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Build, null, tint = palette.accent,
+                        modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("الأدوات", style = MaterialTheme.typography.titleLarge,
+                            color = palette.onSky)
+                        Text("مؤقّت وساعة إيقاف وقيلولة سريعة",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.onSkyMuted)
+                    }
+                    Icon(Icons.Filled.Timer, null, tint = palette.onSkyMuted)
+                }
+            }
+        }
+
+        item { HealthCard(palette) }
+
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Save, "نسخ احتياطي", "منبهاتك محفوظة كـJSON")
+                Spacer(Modifier.height(12.dp))
+                PrimaryBtn(palette, "تصدير المنبهات (نسخ للحافظة)", Icons.Filled.ContentCopy) {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("MusaAlarmPro", Store.exportJson(ctx)))
+                    Toast.makeText(ctx, "نُسخ JSON للحافظة", Toast.LENGTH_LONG).show()
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = importText, onValueChange = { importText = it },
+                    placeholder = { Text("الصق JSON هنا للاستيراد…") },
+                    shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
+                    minLines = 2, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                PrimaryBtn(palette, "استيراد من النص الملصوق") {
+                    try {
+                        val n = Store.importJson(ctx, importText)
+                        Scheduler.rescheduleAll(ctx)
+                        onAlarmsChanged()
+                        Toast.makeText(ctx, "استُورد $n منبه", Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(ctx, "JSON غير صالح", Toast.LENGTH_LONG).show()
+                    }
+                }
+                if (lastErr.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("آخر خطأ مسجل: $lastErr",
+                        style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                    TextButton(onClick = { Stability.clear(ctx); lastErr = "" }) {
+                        Text("مسح سجل الخطأ", color = palette.accent)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("منبّه موسى الأسطوري v1.0 • تطبيق مستقل، مو تطبيق نظام",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ThemePreviewGrid(palette: Palette, selectedId: String, onPick: (AlarmTheme) -> Unit) {
+    val ctx = LocalContext.current
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Themes.all.forEach { t ->
+            val locked = !Unlocks.themeUnlocked(ctx, t.id)
+            val sel = selectedId == t.id
+            Column(
+                Modifier.width(96.dp).clip(RoundedCornerShape(18.dp))
+                    .border(
+                        if (sel) 2.5.dp else 1.dp,
+                        if (sel) palette.accent else palette.cardBorder,
+                        RoundedCornerShape(18.dp)
+                    )
+                    .bounceClick { onPick(t) }
+                    .padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(t.bg1), Color(t.bg2))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // ساعة مصغرة بألوان الثيم
+                    Canvas(Modifier.size(38.dp)) {
+                        drawCircle(Color(t.accent), size.minDimension / 2,
+                            style = Stroke(3.5f))
+                        drawLine(
+                            Color(t.accent2), center,
+                            Offset(center.x, center.y - size.minDimension * 0.32f),
+                            strokeWidth = 3.5f, cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            Color(t.text), center,
+                            Offset(center.x + size.minDimension * 0.24f, center.y),
+                            strokeWidth = 3.5f, cap = StrokeCap.Round
+                        )
+                    }
+                    if (locked) {
+                        Box(
+                            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Lock, null, tint = Color.White,
+                                modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (sel) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(4.dp)
+                                .size(20.dp).clip(CircleShape).background(palette.accent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Check, null, tint = Color.White,
+                                modifier = Modifier.size(13.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(cleanName(t.name), style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSky, textAlign = TextAlign.Center, maxLines = 2)
+                if (locked) {
+                    Text(Unlocks.themeReq[t.id]?.label ?: "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.onSkyMuted, textAlign = TextAlign.Center, maxLines = 2)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AccentRow(palette: Palette, current: Int, onPick: (Int) -> Unit) {
+    val options = listOf(
+        0 to "افتراضي",
+        android.graphics.Color.parseColor("#7C4DFF") to "بنفسجي",
+        android.graphics.Color.parseColor("#00B4D8") to "سماوي",
+        android.graphics.Color.parseColor("#FF2E97") to "وردي",
+        android.graphics.Color.parseColor("#FFC400") to "ذهبي",
+        android.graphics.Color.parseColor("#00C853") to "أخضر",
+        android.graphics.Color.parseColor("#FF6D00") to "برتقالي"
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        options.forEach { (color, label) ->
+            val sel = current == color
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.bounceClick { onPick(color) }
+            ) {
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape)
+                        .background(if (color == 0) palette.card else Color(color))
+                        .border(
+                            if (sel) 3.dp else 1.dp,
+                            if (sel) palette.accent else palette.cardBorder, CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (sel) Icon(Icons.Filled.Check, null, tint = Color.White,
+                        modifier = Modifier.size(19.dp))
+                    else if (color == 0) Icon(Icons.Filled.Refresh, null,
+                        tint = palette.onSkyMuted, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, color = palette.onSky)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BgPreviewGrid(palette: Palette, selected: BgStyle, onPick: (BgStyle) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        BgStyle.values().forEach { s ->
+            val sel = selected == s
+            Column(
+                Modifier.width(76.dp).clip(RoundedCornerShape(16.dp))
+                    .border(
+                        if (sel) 2.5.dp else 1.dp,
+                        if (sel) palette.accent else palette.cardBorder,
+                        RoundedCornerShape(16.dp)
+                    )
+                    .bounceClick { onPick(s) }
+                    .padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Canvas(
+                    Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(11.dp))
+                        .background(Brush.verticalGradient(listOf(palette.phase.top, palette.phase.bottom)))
+                ) {
+                    val w = size.width; val h = size.height
+                    val c = palette.accent
+                    when (s) {
+                        BgStyle.STARS -> listOf(
+                            0.2f to 0.3f, 0.5f to 0.6f, 0.78f to 0.25f, 0.65f to 0.8f, 0.35f to 0.85f
+                        ).forEach { (x, y) -> drawCircle(c, 3f, Offset(w * x, h * y)) }
+                        BgStyle.WAVES -> for (r in 0..2) {
+                            val p = Path().apply {
+                                moveTo(0f, h * (0.35f + r * 0.22f))
+                                quadraticBezierTo(w * 0.25f, h * (0.15f + r * 0.22f),
+                                    w * 0.5f, h * (0.35f + r * 0.22f))
+                                quadraticBezierTo(w * 0.75f, h * (0.55f + r * 0.22f),
+                                    w, h * (0.35f + r * 0.22f))
+                            }
+                            drawPath(p, c.copy(alpha = 0.9f - r * 0.25f),
+                                style = Stroke(3f, cap = StrokeCap.Round))
+                        }
+                        BgStyle.BUBBLES -> listOf(
+                            Triple(0.25f, 0.65f, 9f), Triple(0.55f, 0.4f, 13f), Triple(0.8f, 0.7f, 7f)
+                        ).forEach { (x, y, r) ->
+                            drawCircle(c, r, Offset(w * x, h * y), style = Stroke(2.5f))
+                        }
+                        BgStyle.HEARTS -> listOf(0.3f to 0.5f, 0.68f to 0.42f).forEach { (x, y) ->
+                            val cx = w * x; val cy = h * y; val r = w * 0.09f
+                            val p = Path().apply {
+                                moveTo(cx, cy + r * 1.1f)
+                                cubicTo(cx - r * 1.6f, cy - r * 0.2f, cx - r * 0.7f,
+                                    cy - r * 1.3f, cx, cy - r * 0.35f)
+                                cubicTo(cx + r * 0.7f, cy - r * 1.3f, cx + r * 1.6f,
+                                    cy - r * 0.2f, cx, cy + r * 1.1f)
+                                close()
+                            }
+                            drawPath(p, c)
+                        }
+                        BgStyle.RAIN -> for (i in 0..4) {
+                            val x = w * (0.15f + i * 0.18f)
+                            drawLine(c, Offset(x, h * 0.25f), Offset(x - w * 0.05f, h * 0.65f),
+                                strokeWidth = 3f, cap = StrokeCap.Round)
+                        }
+                        BgStyle.SNOW -> listOf(
+                            0.25f to 0.35f, 0.55f to 0.65f, 0.8f to 0.3f
+                        ).forEach { (x, y) ->
+                            val cx = w * x; val cy = h * y; val r = 7f
+                            for (k in 0 until 3) {
+                                val a = k * PI / 3
+                                drawLine(
+                                    c,
+                                    Offset(cx - cos(a).toFloat() * r, cy - sin(a).toFloat() * r),
+                                    Offset(cx + cos(a).toFloat() * r, cy + sin(a).toFloat() * r),
+                                    strokeWidth = 2.5f, cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                        BgStyle.ORBITS -> {
+                            drawCircle(c, 5f, center)
+                            drawCircle(c.copy(alpha = 0.7f), w * 0.22f, center, style = Stroke(2.5f))
+                            drawCircle(palette.primary, 4.5f,
+                                Offset(center.x + w * 0.22f, center.y))
+                            drawCircle(c.copy(alpha = 0.45f), w * 0.36f, center, style = Stroke(2f))
+                        }
+                        BgStyle.CONFETTI -> listOf(
+                            Triple(0.22f, 0.3f, 0.5f), Triple(0.5f, 0.6f, -0.4f),
+                            Triple(0.78f, 0.35f, 0.9f), Triple(0.62f, 0.82f, 0.2f)
+                        ).forEach { (x, y, rot) ->
+                            drawRoundRect(
+                                c, topLeft = Offset(w * x - 6f, h * y - 3f),
+                                size = Size(12f, 6f), cornerRadius = CornerRadius(2f, 2f)
+                            )
+                            @Suppress("UNUSED_EXPRESSION") rot
+                        }
+                        BgStyle.AURORA -> for (r in 0..2) {
+                            val p = Path().apply {
+                                moveTo(0f, h * (0.3f + r * 0.18f))
+                                cubicTo(w * 0.3f, h * 0.05f, w * 0.6f, h * (0.55f + r * 0.1f),
+                                    w, h * (0.25f + r * 0.18f))
+                            }
+                            drawPath(p, c.copy(alpha = 0.85f - r * 0.25f),
+                                style = Stroke(7f - r * 1.5f, cap = StrokeCap.Round))
+                        }
+                        BgStyle.NONE -> drawLine(
+                            palette.onSkyMuted, Offset(w * 0.3f, h * 0.7f),
+                            Offset(w * 0.7f, h * 0.3f), strokeWidth = 3f, cap = StrokeCap.Round
+                        )
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                Text(cleanName(s.label), style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ClockPreviewRow(palette: Palette, selected: ClockStyle, onPick: (ClockStyle) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ClockStyle.values().forEach { s ->
+            val sel = selected == s
+            Column(
+                Modifier.width(96.dp).clip(RoundedCornerShape(16.dp))
+                    .border(
+                        if (sel) 2.5.dp else 1.dp,
+                        if (sel) palette.accent else palette.cardBorder,
+                        RoundedCornerShape(16.dp)
+                    )
+                    .bounceClick { onPick(s) }
+                    .padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(11.dp))
+                        .background(palette.card),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (s) {
+                        ClockStyle.DIGITAL -> Text(
+                            "4:45", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+                            color = palette.onSky
+                        )
+                        ClockStyle.ANALOG -> MiniAnalog(palette)
+                        ClockStyle.BOTH -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            MiniAnalog(palette, 34.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("4:45", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
+                                color = palette.onSky)
+                        }
+                        ClockStyle.WORDS -> Text(
+                            "الرابعة وخمسة وأربعون", fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold, color = palette.onSky,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                Text(s.label, style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSky, textAlign = TextAlign.Center, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+fun MiniAnalog(palette: Palette, size: androidx.compose.ui.unit.Dp = 42.dp) {
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2
+        drawCircle(palette.primary, r, style = Stroke(3.5f))
+        drawLine(palette.accent, center, Offset(center.x, center.y - r * 0.62f),
+            strokeWidth = 3.5f, cap = StrokeCap.Round)
+        drawLine(palette.onSky, center, Offset(center.x + r * 0.45f, center.y + r * 0.2f),
+            strokeWidth = 3.5f, cap = StrokeCap.Round)
+        drawCircle(palette.accent, 3.5f, center)
+    }
+}
+
+/** فحص المنبه: مؤشر جاهزية، كل بند عنوان + سطر + زر إصلاح، وتجربة دقيقة. */
+@Composable
+fun HealthCard(palette: Palette) {
+    val ctx = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) refresh++
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    @Suppress("UNUSED_EXPRESSION") refresh
+
+    data class Item(val title: String, val sub: String, val ok: Boolean, val fix: () -> Unit)
+    val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+    val items = mutableListOf(
+        Item(
+            "صلاحية الإشعارات", "تنبيه الرنين وتأكيد الصحوة",
+            if (Build.VERSION.SDK_INT >= 33)
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED else true
+        ) {
+            if (Build.VERSION.SDK_INT >= 33 && ctx is android.app.Activity)
+                ctx.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 8001)
+        },
+        Item("المنبهات الدقيقة", "يرن في وقته بالضبط", Scheduler.canExact(ctx)) {
+            if (Build.VERSION.SDK_INT >= 31) runCatching {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:${ctx.packageName}"))
+                )
+            }.onFailure {
+                runCatching {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${ctx.packageName}"))
+                    )
+                }
+            }
+        },
+        Item(
+            "استثناء البطارية", "حتى لا يُقفل التطبيق بالليل",
+            pm.isIgnoringBatteryOptimizations(ctx.packageName)
+        ) {
+            runCatching {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:${ctx.packageName}"))
+                )
+            }.onFailure {
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
+        },
+        Item(
+            "الشاشة الكاملة عند الرنين", "شاشة الرنين فوق القفل",
+            if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true
+        ) {
+            if (Build.VERSION.SDK_INT >= 34) runCatching {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:${ctx.packageName}"))
+                )
+            }.onFailure {
+                runCatching {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${ctx.packageName}"))
+                    )
+                }
+            }
+        }
+    )
+    val alarms = Store.loadAlarms(ctx)
+    if (alarms.any { it.enabled && (it.task == TaskType.QR || it.wheel) }) {
+        items.add(
+            Item(
+                "الكاميرا لمهمة QR", "مسح رمز المطبخ أو الحمام",
+                ctx.checkSelfPermission(Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+            ) {
+                if (ctx is android.app.Activity)
+                    ctx.requestPermissions(arrayOf(Manifest.permission.CAMERA), 8002)
+            }
+        )
+    }
+    if (Build.VERSION.SDK_INT >= 29 &&
+        alarms.any { it.enabled && (it.task == TaskType.STEPS || it.wheel) }) {
+        items.add(
+            Item(
+                "النشاط البدني لتحدي المشي", "عدّ خطواتك عند الرنين",
+                ctx.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) ==
+                    PackageManager.PERMISSION_GRANTED
+            ) {
+                if (ctx is android.app.Activity)
+                    ctx.requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 8003)
+            }
+        )
+    }
+    val ready = items.count { it.ok }
+
+    SoftCard(palette) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { ready / items.size.toFloat() },
+                    color = palette.accent, trackColor = palette.onSky.copy(alpha = 0.15f),
+                    strokeWidth = 7.dp, modifier = Modifier.size(76.dp)
+                )
+                Text("${ready * 100 / items.size}٪",
+                    style = MaterialTheme.typography.titleLarge, color = palette.onSky)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.HealthAndSafety, null, tint = palette.accent,
+                        modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("فحص المنبه", style = MaterialTheme.typography.titleLarge,
+                        color = palette.onSky)
+                }
+                Text(
+                    if (ready == items.size) "كل شيء جاهز، نام مطمئن"
+                    else "باقي ${items.size - ready} للجاهزية الكاملة",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        items.forEach { item ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    if (item.ok) Icons.Filled.CheckCircle else Icons.Filled.Notifications,
+                    null,
+                    tint = if (item.ok) palette.accent else Color(0xFFFF6B6B),
+                    modifier = Modifier.size(23.dp)
+                )
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, style = MaterialTheme.typography.titleMedium,
+                        color = palette.onSky)
+                    Text(item.sub, style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onSkyMuted)
+                }
+                if (!item.ok) {
+                    Button(
+                        onClick = { item.fix(); refresh++ },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("إصلاح") }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("على سامسونج: تأكد أن التطبيق مو في «التطبيقات النائمة».",
+            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        Spacer(Modifier.height(12.dp))
+        PrimaryBtn(palette, "تجربة كاملة: منبه يرن بعد دقيقة", Icons.Filled.Timer) {
+            val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }
+            val test = AlarmItem(
+                id = System.currentTimeMillis() + 555,
+                hour = cal.get(Calendar.HOUR_OF_DAY), minute = cal.get(Calendar.MINUTE),
+                label = "تجربة فحص المنبه", icon = "🧪", daysMask = 0, enabled = true
+            )
+            Store.upsert(ctx, test)
+            Scheduler.schedule(ctx, test)
+            Toast.makeText(
+                ctx, "بيرن بعد دقيقة بنفس مسار الرنين الحقيقي، اقفل الشاشة",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+}
+
+// ===== شاشة الأدوات: قيلولة ومؤقّت وساعة إيقاف =====
+
+/** حالة الأدوات تبقى حيّة أثناء التنقل بين الصفحات. */
+object ToolsState {
+    var timerEndAt by mutableLongStateOf(0L)
+    var timerLabel by mutableStateOf("00:00")
+    var swRunning by mutableStateOf(false)
+    var swStart = 0L
+    var swAccum by mutableLongStateOf(0L)
+    val laps = mutableStateListOf<String>()
+
+    fun tick(ctx: Context) {
+        if (timerEndAt > 0) {
+            val left = timerEndAt - System.currentTimeMillis()
+            if (left <= 0) {
+                timerEndAt = 0
+                timerLabel = "انتهى المؤقّت"
+                Effects.previewMelody(ctx, Melody.PARTY)
+                Effects.previewVibrate(ctx, VibratePattern.STRONG)
+                Notify.info(ctx, "انتهى المؤقّت", "خلص وقتك يا بطل")
+            } else {
+                val s = left / 1000
+                timerLabel = String.format("%02d:%02d", s / 60, s % 60)
+            }
+        }
+        if (swRunning) swAccum = swAccum // إعادة رسم عبر tick الخارجي
+    }
+
+    fun swElapsed(): Long =
+        swAccum + if (swRunning) SystemClock.elapsedRealtime() - swStart else 0L
+
+    fun swText(): String {
+        val e = swElapsed(); val s = e / 1000
+        return String.format("%02d:%02d.%d", s / 60, s % 60, (e % 1000) / 100)
+    }
+}
+
+@Composable
+fun ToolsScreen(palette: Palette, animationsOn: Boolean, nowMs: Long, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    @Suppress("UNUSED_EXPRESSION") nowMs
+    var fastTick by remember { mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { fastTick = SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(50) }
+    }
+    @Suppress("UNUSED_EXPRESSION") fastTick // ساعة الإيقاف بأعشار الثانية
+    Box(Modifier.fillMaxSize()) {
+        SkyBackground(palette, animationsOn)
+        LazyColumn(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, "رجوع", tint = palette.onSky)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Column {
+                        Text("الأدوات", style = MaterialTheme.typography.headlineMedium,
+                            color = palette.onSky)
+                        Text("قيلولة ومؤقّت وساعة إيقاف",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.onSkyMuted)
+                    }
+                }
+            }
+
+            item {
+                SoftCard(palette) {
+                    CardHead(palette, Icons.Filled.Hotel, "قيلولة سريعة", "منبه بعد مدة تختارها")
+                    Spacer(Modifier.height(14.dp))
+                    WrapChips(
+                        palette,
+                        listOf("10 دقائق", "20 دقيقة", "30 دقيقة", "45 دقيقة", "90 دقيقة"),
+                        selected = { false }
+                    ) { i ->
+                        val minutes = listOf(10, 20, 30, 45, 90)[i]
+                        val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, minutes) }
+                        val nap = AlarmItem(
+                            id = System.currentTimeMillis(),
+                            hour = cal.get(Calendar.HOUR_OF_DAY),
+                            minute = cal.get(Calendar.MINUTE),
+                            label = "قيلولة $minutes دقيقة", icon = "😴", daysMask = 0,
+                            task = TaskType.NONE, torch = TorchMode.PULSE,
+                            melody = Melody.SUNRISE
+                        )
+                        Store.upsert(ctx, nap)
+                        Scheduler.schedule(ctx, nap)
+                        Toast.makeText(
+                            ctx,
+                            "قيلولة $minutes دقيقة، تصحى ${fmtTime(nap.hour, nap.minute)}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+
+            item {
+                SoftCard(palette) {
+                    CardHead(palette, Icons.Filled.Timer, "المؤقّت", "تنبيه صوتي واهتزاز عند الانتهاء")
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        ToolsState.timerLabel,
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp),
+                        color = palette.onSky, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    WrapChips(
+                        palette,
+                        listOf("دقيقة", "5 دقائق", "10 دقائق", "25 دقيقة", "إيقاف"),
+                        selected = { false }
+                    ) { i ->
+                        if (i == 4) {
+                            ToolsState.timerEndAt = 0; ToolsState.timerLabel = "00:00"
+                        } else {
+                            val minutes = listOf(1, 5, 10, 25)[i]
+                            ToolsState.timerEndAt =
+                                System.currentTimeMillis() + minutes * 60000L
+                            ToolsState.timerLabel = String.format("%02d:00", minutes)
+                            Toast.makeText(ctx, "بدأ المؤقّت", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+
+            item {
+                SoftCard(palette) {
+                    CardHead(palette, Icons.Filled.Timer, "ساعة الإيقاف", "مع تسجيل لفات")
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        ToolsState.swText(),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp),
+                        color = palette.onSky, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                if (ToolsState.swRunning) {
+                                    ToolsState.swAccum +=
+                                        SystemClock.elapsedRealtime() - ToolsState.swStart
+                                    ToolsState.swRunning = false
+                                } else {
+                                    ToolsState.swStart = SystemClock.elapsedRealtime()
+                                    ToolsState.swRunning = true
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).height(50.dp)
+                        ) {
+                            Icon(
+                                if (ToolsState.swRunning) Icons.Filled.Pause
+                                else Icons.Filled.PlayArrow, null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (ToolsState.swRunning) "إيقاف مؤقت" else "بدء")
+                        }
+                        Button(
+                            onClick = {
+                                if (ToolsState.swElapsed() > 0)
+                                    ToolsState.laps.add(0, ToolsState.swText())
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary.copy(alpha = 0.35f)
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).height(50.dp)
+                        ) { Text("لفة") }
+                        Button(
+                            onClick = {
+                                ToolsState.swRunning = false
+                                ToolsState.swAccum = 0
+                                ToolsState.laps.clear()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary.copy(alpha = 0.35f)
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).height(50.dp)
+                        ) {
+                            Icon(Icons.Filled.Stop, null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تصفير")
+                        }
+                    }
+                    ToolsState.laps.forEachIndexed { i, lap ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("لفة ${ToolsState.laps.size - i}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.onSkyMuted, modifier = Modifier.weight(1f))
+                            Text(lap, style = MaterialTheme.typography.titleMedium,
+                                color = palette.onSky)
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(8.dp)) }
+        }
+    }
+}
+
+/** ساعة عقارب مرسومة للوقت الحالي (شكل الساعة من الإعدادات). */
+@Composable
+fun AnalogClockNow(palette: Palette, nowMs: Long, size: androidx.compose.ui.unit.Dp = 150.dp) {
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+    val sec = cal.get(Calendar.SECOND)
+    val min = cal.get(Calendar.MINUTE)
+    val hour = cal.get(Calendar.HOUR)
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2
+        drawCircle(palette.card, r)
+        drawCircle(palette.primary, r, style = Stroke(4f))
+        for (i in 0 until 12) {
+            val a = i * PI / 6
+            val inner = if (i % 3 == 0) r * 0.80f else r * 0.88f
+            drawLine(
+                palette.onSkyMuted,
+                Offset(center.x + sin(a).toFloat() * inner, center.y - cos(a).toFloat() * inner),
+                Offset(center.x + sin(a).toFloat() * r * 0.94f, center.y - cos(a).toFloat() * r * 0.94f),
+                strokeWidth = if (i % 3 == 0) 4f else 2.5f, cap = StrokeCap.Round
+            )
+        }
+        fun hand(angleRad: Double, len: Float, color: Color, width: Float) {
+            drawLine(
+                color, center,
+                Offset(center.x + sin(angleRad).toFloat() * len,
+                    center.y - cos(angleRad).toFloat() * len),
+                strokeWidth = width, cap = StrokeCap.Round
+            )
+        }
+        hand((hour + min / 60.0) * PI / 6, r * 0.52f, palette.onSky, 7f)
+        hand((min + sec / 60.0) * PI / 30, r * 0.76f, palette.onSky, 5f)
+        hand(sec * PI / 30, r * 0.84f, palette.accent, 2.5f)
+        drawCircle(palette.accent, 6f, center)
+    }
+}
+
+fun clockWords(nowMs: Long): String {
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+    val hoursAr = listOf(
+        "الثانية عشرة", "الواحدة", "الثانية", "الثالثة", "الرابعة", "الخامسة",
+        "السادسة", "السابعة", "الثامنة", "التاسعة", "العاشرة", "الحادية عشرة"
+    )
+    val m = cal.get(Calendar.MINUTE)
+    return "الساعة ${hoursAr[cal.get(Calendar.HOUR)]}" +
+        if (m == 0) " تمامًا" else " و$m دقيقة"
+}
