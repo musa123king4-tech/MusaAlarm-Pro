@@ -41,6 +41,7 @@ object Scheduler {
             )
             val info = AlarmManager.AlarmClockInfo(trigger, show)
             am.setAlarmClock(info, pending(ctx, alarm, ACTION_RING, 1))
+            MissedCheck.markScheduled(ctx, alarm.id, trigger)
             if (alarm.preAlertMin > 0) {
                 val pre = trigger - alarm.preAlertMin * 60000L
                 if (pre > System.currentTimeMillis()) {
@@ -73,6 +74,8 @@ object Scheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             am.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, show), pi)
+            MissedCheck.markScheduled(ctx, alarm.id, trigger)
+            EventLog.add(ctx, "غفوة «${alarm.label}» ${alarm.snoozeMin} دقيقة")
         } catch (e: Exception) { Stability.record(ctx, "جدولة غفوة", e) }
     }
 
@@ -173,6 +176,8 @@ class AlarmReceiver : BroadcastReceiver() {
                     val id = intent.getLongExtra(Scheduler.EXTRA_ID, -1)
                     val alarm = Store.get(ctx, id) ?: return
                     val isSnooze = intent.getBooleanExtra(Scheduler.EXTRA_SNOOZE, false)
+                    MissedCheck.markFired(ctx, id)
+                    EventLog.add(ctx, if (isSnooze) "رن بعد غفوة «${alarm.label}»" else "رن منبه «${alarm.label}»")
                     // منبه مرة واحدة: عطّله بعد الرنين، والمتكرر أعد جدولته
                     if (!isSnooze) {
                         if (alarm.prayerName.isNotEmpty() && alarm.oneShotDay > 0L) {
@@ -199,7 +204,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        try { Scheduler.rescheduleAll(ctx) } catch (e: Exception) {
+        try { MissedCheck.check(ctx); Scheduler.rescheduleAll(ctx) } catch (e: Exception) {
             Stability.record(ctx, "إعادة جدولة بعد الإقلاع", e)
         }
     }

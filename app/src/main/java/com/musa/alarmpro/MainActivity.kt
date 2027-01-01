@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleShortcut(intent)
+        MissedCheck.check(this)
         setContent { AlarmsRoot() }
     }
     override fun onNewIntent(intent: Intent) {

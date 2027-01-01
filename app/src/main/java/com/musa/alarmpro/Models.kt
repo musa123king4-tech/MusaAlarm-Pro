@@ -238,6 +238,7 @@ object Store {
     fun setStr(ctx: Context, k: String, v: String) = prefs(ctx).edit().putString(k, v).apply()
 
     fun recordWake(ctx: Context, snoozes: Int, taskDone: Boolean = false) {
+        EventLog.add(ctx, if (snoozes == 0) "صحوة نظيفة بلا غفوة" else "صحوة بعد $snoozes غفوة")
         val p = prefs(ctx)
         val today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR) +
             Calendar.getInstance().get(Calendar.YEAR) * 1000

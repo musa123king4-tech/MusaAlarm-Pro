@@ -1323,7 +1323,56 @@ fun SettingsPage(
 
         item {
             SoftCard(palette) {
-                CardHead(palette, Icons.Filled.Save, "نسخ احتياطي", "منبهاتك محفوظة كـJSON")
+                CardHead(palette, Icons.Filled.CheckCircle, "سجل المنبه", "آخر رنين وغفوة وصحوة ومنبه فائت")
+                val logEntries = remember { EventLog.entries(ctx) }
+                Spacer(Modifier.height(8.dp))
+                if (logEntries.isEmpty()) {
+                    Text("لا أحداث بعد — يبدأ التسجيل من أول رنين",
+                        style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+                } else logEntries.take(12).forEach { (t, x) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Text(x, style = MaterialTheme.typography.bodyMedium,
+                            color = palette.onSky, modifier = Modifier.weight(1f))
+                        Text(EventLog.fmt(t), style = MaterialTheme.typography.bodySmall,
+                            color = palette.onSkyMuted)
+                    }
+                }
+            }
+        }
+        item {
+            SoftCard(palette) {
+                CardHead(palette, Icons.Filled.Save, "نسخ احتياطي كامل", "كل شيء: منبهات وإعدادات ومهام وأذكار ورفيق — عدا مفتاح Gemini يبقى على جهازك")
+                Spacer(Modifier.height(12.dp))
+                val saveBackup = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                    if (uri != null) try {
+                        ctx.contentResolver.openOutputStream(uri)?.use {
+                            it.write(FullBackup.export(ctx).toByteArray(Charsets.UTF_8))
+                        }
+                        Toast.makeText(ctx, "انحفظت النسخة الكاملة", Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(ctx, "تعذر حفظ الملف", Toast.LENGTH_LONG).show()
+                    }
+                }
+                val openBackup = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) try {
+                        val raw = ctx.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()?.readText().orEmpty()
+                        val n = FullBackup.import(ctx, raw)
+                        Scheduler.rescheduleAll(ctx); onAlarmsChanged(); onBgChanged()
+                        Toast.makeText(ctx, "استُعيدت النسخة ($n بند) وأُعيدت الجدولة", Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(ctx, "ملف غير صالح", Toast.LENGTH_LONG).show()
+                    }
+                }
+                PrimaryBtn(palette, "حفظ نسخة كاملة في ملف", Icons.Filled.Save) {
+                    saveBackup.launch("musa-alarm-backup.json")
+                }
+                Spacer(Modifier.height(12.dp))
+                PrimaryBtn(palette, "استعادة من ملف نسخة") {
+                    openBackup.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
                 Spacer(Modifier.height(12.dp))
                 PrimaryBtn(palette, "تصدير المنبهات (نسخ للحافظة)", Icons.Filled.ContentCopy) {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1357,7 +1406,7 @@ fun SettingsPage(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("منبّه موسى الأسطوري v1.8 • تطبيق مستقل، مو تطبيق نظام",
+                Text("منبّه موسى الأسطوري v1.9 • تطبيق مستقل، مو تطبيق نظام",
                     style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
