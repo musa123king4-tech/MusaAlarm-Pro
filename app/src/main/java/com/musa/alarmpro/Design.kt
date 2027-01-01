@@ -26,6 +26,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -57,6 +60,26 @@ import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+
+/** غيمة ناعمة حقيقية: قباب متداخلة بقاعدة مسطحة وطبقات شفافة، لا دوائر بيضاء. */
+fun DrawScope.drawSoftCloud(cx: Float, cy: Float, scale: Float, color: Color, alpha: Float) {
+    val u = scale
+    // طبقة ظل ناعمة أسفل الغيمة
+    drawOval(color.copy(alpha = alpha * 0.35f),
+        topLeft = Offset(cx - u * 1.55f, cy - u * 0.28f), size = Size(u * 3.1f, u * 0.95f))
+    // قباب الغيمة
+    drawCircle(color.copy(alpha = alpha), u * 0.62f, Offset(cx - u * 0.85f, cy))
+    drawCircle(color.copy(alpha = alpha), u * 0.85f, Offset(cx - u * 0.15f, cy - u * 0.38f))
+    drawCircle(color.copy(alpha = alpha), u * 0.66f, Offset(cx + u * 0.62f, cy - u * 0.12f))
+    drawCircle(color.copy(alpha = alpha * 0.9f), u * 0.48f, Offset(cx + u * 1.12f, cy + u * 0.08f))
+    // قاعدة مسطحة تربط القباب
+    drawRoundRect(color.copy(alpha = alpha),
+        topLeft = Offset(cx - u * 1.45f, cy - u * 0.05f), size = Size(u * 2.9f, u * 0.62f),
+        cornerRadius = CornerRadius(u * 0.31f, u * 0.31f))
+    // لمعة علوية خفيفة
+    drawCircle(Color.White.copy(alpha = alpha * 0.35f), u * 0.42f, Offset(cx - u * 0.35f, cy - u * 0.62f))
+}
 
 /** خط النظام العربي — ملفات الخط الثنائية لا تمر عبر أداة الرفع الحالية. */
 val Tajawal = FontFamily.SansSerif
@@ -344,17 +367,44 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
                             Offset(cx + w * f, cy))
                     }
                 }
-                BgStyle.CLOUDS -> points.take(10).forEach { (x, y, s) ->
-                    val cloud = Color.White.copy(alpha = 0.16f)
-                    drawCircle(cloud, w * 0.07f * s, Offset(w * x, h * (y * 0.5f)))
-                    drawCircle(cloud, w * 0.05f * s, Offset(w * x + w * 0.06f, h * (y * 0.5f) + 8f))
+                BgStyle.CLOUDS -> {
+                    val cloud = if (palette.dark) Color(0xFFC7D5EA) else Color.White
+                    listOf(
+                        Triple(0.22f, 0.14f, 1.15f), Triple(0.68f, 0.09f, 0.9f),
+                        Triple(0.88f, 0.26f, 1.25f), Triple(0.38f, 0.34f, 0.8f),
+                        Triple(0.12f, 0.52f, 1.0f), Triple(0.78f, 0.58f, 0.85f),
+                        Triple(0.30f, 0.78f, 1.1f), Triple(0.90f, 0.86f, 0.95f)
+                    ).forEach { (x, y, s) ->
+                        drawSoftCloud(w * x, h * y, w * 0.085f * s, cloud, 0.34f)
+                    }
                 }
                 BgStyle.GRID -> {
-                    val gc = c.copy(alpha = 0.16f)
+                    // شبكة نيون على كامل الشاشة بسطوع واضح — كانت نصف الشاشة السفلي
+                    // بشفافية 0.16 خلف البطاقات فبدت غير موجودة
+                    val glow = c.copy(alpha = 0.14f)
+                    val gc = c.copy(alpha = 0.42f)
                     var gx = 0f
-                    while (gx < w) { drawLine(gc, Offset(gx, h * 0.55f), Offset(gx, h), 1.5f); gx += w / 9 }
-                    var gy = h * 0.55f
-                    while (gy < h) { drawLine(gc, Offset(0f, gy), Offset(w, gy), 1.5f); gy += h / 14 }
+                    while (gx <= w) {
+                        drawLine(glow, Offset(gx, 0f), Offset(gx, h), 7f)
+                        drawLine(gc, Offset(gx, 0f), Offset(gx, h), 2.2f)
+                        gx += w / 7
+                    }
+                    var gy = 0f
+                    while (gy <= h) {
+                        drawLine(glow, Offset(0f, gy), Offset(w, gy), 7f)
+                        drawLine(gc, Offset(0f, gy), Offset(w, gy), 2.2f)
+                        gy += h / 11
+                    }
+                    // نقاط تقاطع مضيئة
+                    var px = 0f
+                    while (px <= w) {
+                        var py = 0f
+                        while (py <= h) {
+                            drawCircle(palette.primary.copy(alpha = 0.75f), 3.2f, Offset(px, py))
+                            py += h / 11
+                        }
+                        px += w / 7
+                    }
                 }
                 BgStyle.RAIN, BgStyle.NONE -> {}
             }
@@ -365,11 +415,7 @@ fun SkyBackground(palette: Palette, animationsOn: Boolean, modifier: Modifier = 
                     val a = if (palette.weather == WeatherKind.RAIN) 0.42f else 0.55f
                     listOf(0.16f to 0.10f, 0.42f to 0.07f, 0.70f to 0.12f, 0.92f to 0.08f)
                         .forEach { (x, y) ->
-                            drawCircle(cloud.copy(alpha = a), w * 0.085f, Offset(w * x, h * y))
-                            drawCircle(cloud.copy(alpha = a), w * 0.062f,
-                                Offset(w * (x + 0.075f), h * (y + 0.014f)))
-                            drawCircle(cloud.copy(alpha = a * 0.8f), w * 0.055f,
-                                Offset(w * (x - 0.07f), h * (y + 0.016f)))
+                            drawSoftCloud(w * x, h * y, w * 0.085f, cloud, a)
                         }
                 }
                 WeatherKind.DUST -> points.forEach { (x, y, s) ->

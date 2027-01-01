@@ -22,6 +22,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -184,6 +187,7 @@ fun WrapChips(
     onPick: (Int) -> Unit
 ) {
     FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -950,9 +954,11 @@ fun PrayerRemindersCard(palette: Palette) {
 
     @Composable
     fun OffsetsRow(adhkar: Boolean, current: List<Int>, onChange: (List<Int>) -> Unit) {
-        Column {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth()) {
             Text(if (adhkar) "رسائل الأذكار قبلها بـ" else "رسائل الصلاة قبلها بـ",
-                style = MaterialTheme.typography.titleMedium, color = palette.onSky)
+                style = MaterialTheme.typography.titleMedium, color = palette.onSky,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
             val presets = listOf(60, 45, 30, 20, 15, 10, 5)
             WrapChips(palette,
@@ -968,6 +974,22 @@ fun PrayerRemindersCard(palette: Palette) {
                 PrayerReminders.setOffsets(ctx, adhkar, next)
                 reschedule()
             }
+            // قيم أضافها موسى بنفسه: اضغطها لحذفها
+            val custom = current.filter { it !in presets }
+            if (custom.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("أضفتها أنت — اضغط لحذفها",
+                    style = MaterialTheme.typography.labelMedium, color = palette.onSkyMuted,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                WrapChips(palette, custom.map { "$it دقيقة ✕" }, selected = { true }) { i ->
+                    val next = current - custom[i]
+                    onChange(next)
+                    PrayerReminders.setOffsets(ctx, adhkar, next)
+                    reschedule()
+                    Toast.makeText(ctx, "حُذفت ${custom[i]} دقيقة", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -976,7 +998,8 @@ fun PrayerRemindersCard(palette: Palette) {
             "على مواقيت صلاتك، وتتحدث كل يوم")
         Spacer(Modifier.height(6.dp))
         Text("تجيك رسالة بأزرار نعم/لا: نعم يحط منبه الصلاة، لا ما يحط، وإن ما رديت لأنك نايم ينحط افتراضيًا.",
-            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         SwitchRow(palette, "رسائل قبل الصلاة", "لكل صلاة من صلواتك الخمس", prayerOn) { v ->
             prayerOn = v; Store.setBool(ctx, "prem_prayer_on", v); reschedule()
         }
@@ -1467,10 +1490,8 @@ fun BgPreviewGrid(palette: Palette, selected: BgStyle, onPick: (BgStyle) -> Unit
                             drawCircle(c.copy(alpha = 0.45f), 10f, Offset(w * x, h * y))
                             drawCircle(Color.White, 2.5f, Offset(w * x, h * y))
                         }
-                        BgStyle.CLOUDS -> listOf(0.3f to 0.45f, 0.7f to 0.6f).forEach { (x, y) ->
-                            drawCircle(Color.White.copy(alpha = 0.65f), w * 0.14f, Offset(w * x, h * y))
-                            drawCircle(Color.White.copy(alpha = 0.65f), w * 0.10f,
-                                Offset(w * (x + 0.14f), h * (y + 0.06f)))
+                        BgStyle.CLOUDS -> listOf(0.32f to 0.42f, 0.68f to 0.68f).forEach { (x, y) ->
+                            drawSoftCloud(w * x, h * y, w * 0.16f, Color(0xFFDCE8F8), 0.85f)
                         }
                         BgStyle.GRID -> {
                             var gx = w * 0.15f
@@ -1753,6 +1774,8 @@ object ToolsState {
     var timerLabel by mutableStateOf("00:00")
     var napEndAt by mutableLongStateOf(0L)
     var napLabel by mutableStateOf("")
+    var swTargetMs by mutableLongStateOf(0L)
+    var swTargetFired = false
     var swRunning by mutableStateOf(false)
     var swStart = 0L
     var swAccum by mutableLongStateOf(0L)
@@ -1769,8 +1792,7 @@ object ToolsState {
                 Notify.info(ctx, "انتهى المؤقّت", "خلص وقتك يا بطل")
             } else {
                 timerLeftMs = left
-                val s = left / 1000
-                timerLabel = String.format("%02d:%02d", s / 60, s % 60)
+                timerLabel = fmtDuration(left)
             }
         }
         if (napEndAt > 0 && System.currentTimeMillis() >= napEndAt) {
@@ -1783,7 +1805,14 @@ object ToolsState {
 
     fun swText(): String {
         val e = swElapsed(); val s = e / 1000
-        return String.format("%02d:%02d.%d", s / 60, s % 60, (e % 1000) / 100)
+        return if (s >= 3600) String.format("%d:%02d:%02d.%d", s / 3600, (s % 3600) / 60, s % 60, (e % 1000) / 100)
+        else String.format("%02d:%02d.%d", s / 60, s % 60, (e % 1000) / 100)
+    }
+
+    fun fmtDuration(ms: Long): String {
+        val s = (ms + 999) / 1000
+        return if (s >= 3600) String.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+        else String.format("%02d:%02d", s / 60, s % 60)
     }
 }
 
@@ -1802,66 +1831,142 @@ private fun ToolsCompanion(palette: Palette, mode: CompanionMode, animationsOn: 
     if (animationsOn && mode != CompanionMode.IDLE)
         androidx.compose.runtime.LaunchedEffect(mode) {
             var t = 0f
-            while (true) { kotlinx.coroutines.delay(120); t += 0.12f; phase = t }
+            while (true) { kotlinx.coroutines.delay(90); t += 0.09f; phase = t }
         }
     Row(
         Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Box(Modifier.size(width = 150.dp, height = 104.dp), contentAlignment = Alignment.BottomCenter) {
-            val bounce = if (mode == CompanionMode.RUN && animationsOn)
-                -kotlin.math.abs(sin(phase * 9f)) * 10f else 0f
-            val breathe = if (mode == CompanionMode.SLEEP && animationsOn)
-                sin(phase * 2.2f) * 2.5f else 0f
-            // أرجل تجري / سرير ينام عليه
+        Box(Modifier.size(width = 170.dp, height = 118.dp), contentAlignment = Alignment.BottomCenter) {
+            val run = mode == CompanionMode.RUN
+            val sleep = mode == CompanionMode.SLEEP
+            val stride = if (run && animationsOn) sin(phase * 10f) else 0f
+            val bounce = if (run && animationsOn) -kotlin.math.abs(cos(phase * 10f)) * 9f else 0f
+            val breathe = if (sleep && animationsOn) sin(phase * 2.0f) * 1.6f else 0f
+            // الطبقة الخلفية: أرض وغبار للجري، هيكل سرير للنوم
             Canvas(Modifier.fillMaxSize()) {
                 val w = size.width; val h = size.height
-                if (mode == CompanionMode.RUN) {
-                    val swing = if (animationsOn) sin(phase * 9f) else 0f
-                    listOf(-1f, 1f).forEach { side ->
-                        val hipX = w / 2 + side * w * 0.07f
-                        val footX = hipX + side * swing * w * 0.16f
-                        drawLine(palette.primary, Offset(hipX, h * 0.82f + bounce),
-                            Offset(footX, h * 0.98f), strokeWidth = w * 0.035f, cap = StrokeCap.Round)
-                        drawCircle(palette.accent, w * 0.028f, Offset(footX, h * 0.98f))
-                    }
-                    // خطوط سرعة
-                    for (i in 0 until 3) {
-                        val y = h * (0.35f + i * 0.18f)
-                        val len = w * (0.10f + 0.05f * ((phase * 3 + i) % 1f))
+                if (run) {
+                    // أرض تتحرك تحت قدميه
+                    val groundY = h * 0.96f
+                    drawLine(palette.onSkyMuted.copy(alpha = 0.5f), Offset(0f, groundY),
+                        Offset(w, groundY), strokeWidth = 3f, cap = StrokeCap.Round)
+                    val shift = if (animationsOn) (phase * w * 0.55f) % (w * 0.18f) else 0f
+                    var gx = -shift
+                    while (gx < w) {
                         drawLine(palette.accent.copy(alpha = 0.55f),
-                            Offset(w * 0.06f, y), Offset(w * 0.06f + len, y),
-                            strokeWidth = w * 0.02f, cap = StrokeCap.Round)
+                            Offset(gx, groundY + h * 0.025f), Offset(gx + w * 0.07f, groundY + h * 0.025f),
+                            strokeWidth = 3.5f, cap = StrokeCap.Round)
+                        gx += w * 0.18f
                     }
-                } else if (mode == CompanionMode.SLEEP) {
-                    // سرير: قاعدة وبطانية ووسادة
-                    drawRoundRect(palette.primary.copy(alpha = 0.85f),
-                        topLeft = Offset(w * 0.08f, h * 0.80f), size = Size(w * 0.84f, h * 0.10f),
-                        cornerRadius = CornerRadius(w * 0.04f, w * 0.04f))
-                    drawRoundRect(palette.accent.copy(alpha = 0.75f),
-                        topLeft = Offset(w * 0.30f, h * 0.70f), size = Size(w * 0.62f, h * 0.13f),
-                        cornerRadius = CornerRadius(w * 0.05f, w * 0.05f))
+                    // أرجل بركب تنثني بالتناوب + حذاء
+                    listOf(-1f, 1f).forEach { side ->
+                        val sw = stride * side
+                        val hip = Offset(w * 0.52f + side * w * 0.045f, h * 0.72f + bounce)
+                        val knee = Offset(hip.x + sw * w * 0.13f, h * 0.84f + bounce * 0.4f -
+                            kotlin.math.max(0f, -sw) * h * 0.05f)
+                        val foot = Offset(knee.x - sw * w * 0.10f + w * 0.03f,
+                            h * 0.955f - kotlin.math.max(0f, sw) * h * 0.07f)
+                        drawLine(palette.primary, hip, knee, strokeWidth = w * 0.038f, cap = StrokeCap.Round)
+                        drawLine(palette.primary, knee, foot, strokeWidth = w * 0.034f, cap = StrokeCap.Round)
+                        drawRoundRect(palette.accent,
+                            topLeft = Offset(foot.x - w * 0.015f, foot.y - h * 0.022f),
+                            size = Size(w * 0.085f, h * 0.032f),
+                            cornerRadius = CornerRadius(w * 0.016f, w * 0.016f))
+                    }
+                    // ذراعان تتأرجحان عكس الأرجل
+                    listOf(-1f, 1f).forEach { side ->
+                        val sw = -stride * side
+                        val shoulder = Offset(w * 0.52f + side * w * 0.16f, h * 0.46f + bounce)
+                        val elbow = Offset(shoulder.x + sw * w * 0.09f, h * 0.58f + bounce)
+                        val hand = Offset(elbow.x + w * 0.045f, h * 0.50f + bounce - kotlin.math.abs(sw) * h * 0.03f)
+                        drawLine(palette.accent, shoulder, elbow, strokeWidth = w * 0.032f, cap = StrokeCap.Round)
+                        drawLine(palette.accent, elbow, hand, strokeWidth = w * 0.030f, cap = StrokeCap.Round)
+                        drawCircle(palette.accent, w * 0.024f, hand)
+                    }
+                    // خطوط سرعة وغبار خلفه
+                    for (i in 0 until 3) {
+                        val y = h * (0.30f + i * 0.17f)
+                        val len = w * (0.10f + 0.06f * ((phase * 2.2f + i * 0.37f) % 1f))
+                        drawLine(palette.accent.copy(alpha = 0.5f),
+                            Offset(w * 0.02f, y), Offset(w * 0.02f + len, y),
+                            strokeWidth = w * 0.018f, cap = StrokeCap.Round)
+                    }
+                    val dust = if (animationsOn) (phase * 2.5f) % 1f else 0.5f
+                    drawCircle(palette.onSkyMuted.copy(alpha = 0.30f * (1f - dust)),
+                        w * (0.025f + dust * 0.035f), Offset(w * (0.34f - dust * 0.10f), h * 0.93f))
+                } else if (sleep) {
+                    // هيكل سرير: لوح رأس وفرشة وأرجل
+                    drawRoundRect(palette.primary.copy(alpha = 0.9f),
+                        topLeft = Offset(w * 0.04f, h * 0.34f), size = Size(w * 0.07f, h * 0.52f),
+                        cornerRadius = CornerRadius(w * 0.03f, w * 0.03f))
+                    drawRoundRect(palette.primary.copy(alpha = 0.65f),
+                        topLeft = Offset(w * 0.90f, h * 0.58f), size = Size(w * 0.06f, h * 0.28f),
+                        cornerRadius = CornerRadius(w * 0.03f, w * 0.03f))
                     drawRoundRect(Color.White.copy(alpha = 0.92f),
-                        topLeft = Offset(w * 0.10f, h * 0.66f), size = Size(w * 0.24f, h * 0.15f),
+                        topLeft = Offset(w * 0.08f, h * 0.72f), size = Size(w * 0.86f, h * 0.13f),
                         cornerRadius = CornerRadius(w * 0.05f, w * 0.05f))
-                    listOf(w * 0.14f, w * 0.86f).forEach { x ->
-                        drawLine(palette.primary, Offset(x, h * 0.90f), Offset(x, h * 0.99f),
+                    // وسادة تحت رأسه
+                    drawRoundRect(Color.White,
+                        topLeft = Offset(w * 0.10f, h * 0.60f), size = Size(w * 0.30f, h * 0.15f),
+                        cornerRadius = CornerRadius(w * 0.06f, w * 0.06f))
+                    listOf(w * 0.13f, w * 0.88f).forEach { x ->
+                        drawLine(palette.primary, Offset(x, h * 0.85f), Offset(x, h * 0.98f),
                             strokeWidth = w * 0.03f, cap = StrokeCap.Round)
                     }
                 }
             }
+            // الرفيق نفسه: مائل للأمام وهو يجري، مستلقٍ على الوسادة وهو نايم
             CompanionAvatar(palette, pts, animationsOn,
-                Modifier.size(if (mode == CompanionMode.SLEEP) 78.dp else 88.dp)
-                    .offset(y = (bounce + breathe - if (mode == CompanionMode.SLEEP) 16f else 12f).dp))
-            if (mode == CompanionMode.SLEEP) {
+                Modifier
+                    .size(if (sleep) 84.dp else 92.dp)
+                    .align(if (sleep) Alignment.BottomStart else Alignment.BottomCenter)
+                    .offset(
+                        x = if (sleep) 26.dp else 6.dp,
+                        y = (bounce + breathe - if (sleep) 30f else 26f).dp)
+                    .graphicsLayer {
+                        rotationZ = when {
+                            run -> -7f
+                            sleep -> -82f
+                            else -> 0f
+                        }
+                    })
+            // بطانية فوق جسمه وهو نايم (فوق الرفيق لا تحته)
+            if (sleep) Canvas(Modifier.fillMaxSize()) {
+                val w = size.width; val h = size.height
+                val lift = breathe * 0.6f
+                val blanket = Path().apply {
+                    moveTo(w * 0.40f, h * 0.86f)
+                    quadraticBezierTo(w * 0.44f, h * (0.62f) + lift, w * 0.62f, h * 0.64f + lift)
+                    quadraticBezierTo(w * 0.82f, h * 0.62f + lift, w * 0.93f, h * 0.72f)
+                    lineTo(w * 0.93f, h * 0.86f)
+                    close()
+                }
+                drawPath(blanket, palette.accent.copy(alpha = 0.92f))
+                drawPath(blanket, palette.primary.copy(alpha = 0.35f),
+                    style = Stroke(w * 0.012f))
+                // طيّة البطانية
+                drawLine(Color.White.copy(alpha = 0.55f),
+                    Offset(w * 0.46f, h * 0.70f + lift), Offset(w * 0.88f, h * 0.72f + lift),
+                    strokeWidth = w * 0.014f, cap = StrokeCap.Round)
+                // نجوم صغيرة فوق السرير
+                listOf(0.62f to 0.18f, 0.80f to 0.30f, 0.48f to 0.08f).forEach { (x, y) ->
+                    drawCircle(palette.accent.copy(alpha = 0.8f), w * 0.014f, Offset(w * x, h * y))
+                }
+            }
+            if (sleep) {
                 val z = if (animationsOn) (phase % 2.4f) / 2.4f else 0.4f
-                Text("Z", style = MaterialTheme.typography.titleLarge, color = palette.accent,
-                    modifier = Modifier.align(Alignment.TopEnd)
-                        .offset(x = (-14).dp, y = (18 - z * 16).dp))
-                Text("z", style = MaterialTheme.typography.titleMedium,
+                Text("Z", style = MaterialTheme.typography.headlineMedium, color = palette.accent,
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .offset(x = 34.dp, y = (16 - z * 14).dp))
+                Text("z", style = MaterialTheme.typography.titleLarge,
                     color = palette.accent.copy(alpha = 0.7f),
-                    modifier = Modifier.align(Alignment.TopEnd)
-                        .offset(x = (-34).dp, y = (34 - z * 12).dp))
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .offset(x = 58.dp, y = (34 - z * 10).dp))
+                Text("z", style = MaterialTheme.typography.titleMedium,
+                    color = palette.accent.copy(alpha = 0.45f),
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .offset(x = 76.dp, y = (48 - z * 8).dp))
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -1870,7 +1975,46 @@ private fun ToolsCompanion(palette: Palette, mode: CompanionMode, animationsOn: 
     }
 }
 
-/** حلقة دائرية فخمة: قوس يتناقص أو يدور حول الرقم، ونقطة مضيئة عند الطرف. */
+/** مدة مخصصة بالساعات والدقائق والثواني من عند موسى. */
+@Composable
+private fun CustomDurationRow(palette: Palette, buttonText: String, onStart: (Long) -> Unit) {
+    var hh by remember { mutableStateOf("") }
+    var mm by remember { mutableStateOf("") }
+    var ss by remember { mutableStateOf("") }
+    @Composable
+    fun Field(v: String, label: String, onV: (String) -> Unit) {
+        OutlinedTextField(
+            value = v, onValueChange = { onV(it.filter { c -> c.isDigit() }.take(3)) },
+            label = { Text(label) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(14.dp), colors = fieldColors(palette),
+            modifier = Modifier.width(86.dp))
+    }
+    Text("أو مدة من عندك", style = MaterialTheme.typography.labelLarge,
+        color = palette.onSkyMuted, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically) {
+        Field(ss, "ثواني") { ss = it }
+        Spacer(Modifier.width(8.dp))
+        Field(mm, "دقائق") { mm = it }
+        Spacer(Modifier.width(8.dp))
+        Field(hh, "ساعات") { hh = it }
+    }
+    Spacer(Modifier.height(8.dp))
+    Button(
+        onClick = {
+            val total = ((hh.toLongOrNull() ?: 0) * 3600 +
+                (mm.toLongOrNull() ?: 0) * 60 + (ss.toLongOrNull() ?: 0)) * 1000
+            if (total > 0) onStart(total)
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp)
+    ) { Text(buttonText, color = Color.White, maxLines = 1) }
+}
+
 @Composable
 private fun RingDial(palette: Palette, progress: Float, label: String, sub: String) {
     Box(Modifier.size(216.dp), contentAlignment = Alignment.Center) {
@@ -1995,9 +2139,18 @@ fun ToolsPage(palette: Palette, animationsOn: Boolean) {
                         ToolsState.timerLeftMs = ToolsState.timerTotalMs
                         ToolsState.timerEndAt =
                             System.currentTimeMillis() + minutes * 60000L
-                        ToolsState.timerLabel = String.format("%02d:00", minutes)
+                        ToolsState.timerLabel = ToolsState.fmtDuration(ToolsState.timerTotalMs)
                         Toast.makeText(ctx, "بدأ المؤقّت", Toast.LENGTH_SHORT).show()
                     }
+                }
+                Spacer(Modifier.height(12.dp))
+                CustomDurationRow(palette, "ابدأ مؤقّتًا بمدتي") { total ->
+                    ToolsState.timerTotalMs = total
+                    ToolsState.timerLeftMs = total
+                    ToolsState.timerEndAt = System.currentTimeMillis() + total
+                    ToolsState.timerLabel = ToolsState.fmtDuration(total)
+                    Toast.makeText(ctx, "بدأ المؤقّت ${ToolsState.fmtDuration(total)}",
+                        Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -2053,6 +2206,8 @@ fun ToolsPage(palette: Palette, animationsOn: Boolean) {
                         onClick = {
                             ToolsState.swRunning = false
                             ToolsState.swAccum = 0
+                            ToolsState.swTargetMs = 0
+                            ToolsState.swTargetFired = false
                             ToolsState.laps.clear()
                         },
                         colors = ButtonDefaults.buttonColors(
@@ -2066,6 +2221,21 @@ fun ToolsPage(palette: Palette, animationsOn: Boolean) {
                         Spacer(Modifier.width(4.dp))
                         Text("تصفير", maxLines = 1, softWrap = false)
                     }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (ToolsState.swTargetMs > 0)
+                    Text("هدفك: ${ToolsState.fmtDuration(ToolsState.swTargetMs)} — بنبّهك إذا وصلته",
+                        style = MaterialTheme.typography.bodyMedium, color = palette.accent,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                CustomDurationRow(palette, "حط هدفًا بمدتي وابدأ") { total ->
+                    ToolsState.swTargetMs = total
+                    ToolsState.swTargetFired = false
+                    ToolsState.swAccum = 0
+                    ToolsState.laps.clear()
+                    ToolsState.swStart = SystemClock.elapsedRealtime()
+                    ToolsState.swRunning = true
+                    Toast.makeText(ctx, "بدأت ساعة الإيقاف، هدفك ${ToolsState.fmtDuration(total)}",
+                        Toast.LENGTH_SHORT).show()
                 }
                 ToolsState.laps.forEachIndexed { i, lap ->
                     Row(
@@ -2096,9 +2266,20 @@ private fun StopwatchDial(palette: Palette) {
         }
     }
     @Suppress("UNUSED_EXPRESSION") tick
+    val ctx = LocalContext.current
+    if (ToolsState.swTargetMs > 0 && !ToolsState.swTargetFired &&
+        ToolsState.swElapsed() >= ToolsState.swTargetMs) {
+        ToolsState.swTargetFired = true
+        Effects.previewMelody(ctx, Melody.BELL)
+        Effects.previewVibrate(ctx, VibratePattern.STRONG)
+        Notify.info(ctx, "وصلت هدفك", "ساعة الإيقاف وصلت ${ToolsState.fmtDuration(ToolsState.swTargetMs)} يا بطل")
+        Toast.makeText(ctx, "وصلت هدفك يا بطل!", Toast.LENGTH_LONG).show()
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         RingDial(palette,
-            progress = (ToolsState.swElapsed() % 60000L) / 60000f,
+            progress = if (ToolsState.swTargetMs > 0)
+                (ToolsState.swElapsed().toFloat() / ToolsState.swTargetMs).coerceIn(0f, 1f)
+                else (ToolsState.swElapsed() % 60000L) / 60000f,
             label = ToolsState.swText(),
             sub = if (ToolsState.swRunning) "الحلقة تدور كل دقيقة" else "")
     }

@@ -405,6 +405,7 @@ private fun AlarmsRoot() {
                     item { Box(Modifier.bounceClick { tab = "companion" }) { CompanionStrip(palette) } }
                     item { SleepAssistantCard(palette, onVoiceClick = { showVoice = true }) }
                     item { SystemAlarmCard(palette) }
+                    item { DeleteAllSmallRow(palette, alarms.size) { reload() } }
                     // ===== قوالب جاهزة: شرائح تلتف بلا قصّ =====
                     item {
                         Column {
@@ -667,6 +668,9 @@ private fun BottomBar(palette: Palette, selectedTab: String, onPick: (String) ->
         val saved = Store.str(ctx, "nav_order").split(",").filter { id -> all.any { it.id == id } }
         mutableStateOf(saved + all.map { it.id }.filter { it !in saved })
     }
+    // سطر التلميح يظهر عند دخول التطبيق ثواني ثم يختفي حتى لا يأخذ من الشاشة
+    var showHint by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(4000); showHint = false }
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var itemW by remember { mutableIntStateOf(1) }
@@ -731,9 +735,11 @@ private fun BottomBar(palette: Palette, selectedTab: String, onPick: (String) ->
                 }
             }
         }
-        Text("ضغطة طويلة على أي خيار واسحبه لترتيب الشريط",
-            style = MaterialTheme.typography.labelSmall, color = palette.onSkyMuted,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        AnimatedVisibility(showHint, enter = fadeIn(), exit = fadeOut()) {
+            Text("ضغطة طويلة على أي خيار واسحبه لترتيب الشريط",
+                style = MaterialTheme.typography.labelSmall, color = palette.onSkyMuted,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 

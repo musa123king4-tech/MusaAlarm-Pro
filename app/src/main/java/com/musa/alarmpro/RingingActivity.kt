@@ -627,8 +627,20 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                         }
                     }
                 }
+                // الأذكار في وقتها فقط: كانت تظهر بعد كل منبه (حتى قيلولة 1:46 فجرًا)
+                // لأن azkar_on افتراضيًا مفعّل. الآن: وضع صريح في المنبه، أو
+                // صباحًا في وقته (3–10) / مساءً في وقته (15–19)، ولا قيلولة/غفوة أبدًا.
+                val hourNow = java.util.Calendar.getInstance()
+                    .get(java.util.Calendar.HOUR_OF_DAY)
+                val isNap = alarm.label.contains("قيلولة") || alarm.label.contains("غفوة")
                 val adhkarMode = alarm.adhkarMode.ifEmpty {
-                    if (Store.bool(this@RingingActivity, "azkar_on", true)) "morning" else ""
+                    if (!isNap && Store.bool(this@RingingActivity, "azkar_on", true))
+                        when (hourNow) {
+                            in 3..10 -> "morning"
+                            in 15..19 -> "evening"
+                            else -> ""
+                        }
+                    else ""
                 }
                 if (adhkarMode.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))
