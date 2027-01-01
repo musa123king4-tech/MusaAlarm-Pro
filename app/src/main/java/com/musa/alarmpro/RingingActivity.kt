@@ -566,7 +566,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
         }
         DisposableEffect(Unit) { onDispose { try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {} } }
         LaunchedEffect(index) {
-            try { tts?.speak(item.text, TextToSpeech.QUEUE_FLUSH, null, "dhikr-$index") } catch (_: Exception) {}
+            try { tts?.speak(item.text(mode), TextToSpeech.QUEUE_FLUSH, null, "dhikr-$index") } catch (_: Exception) {}
         }
         Text("${index + 1} / ${items.size}",
             style = MaterialTheme.typography.labelLarge, color = palette.onSkyMuted)
@@ -580,7 +580,7 @@ class RingingActivity : ComponentActivity(), SensorEventListener {
                 }) {
             Column(Modifier.padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(item.text, style = MaterialTheme.typography.titleLarge,
+                Text(item.text(mode), style = MaterialTheme.typography.titleLarge,
                     color = palette.onSky, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(14.dp))
                 Text("$left", style = MaterialTheme.typography.displayLarge

@@ -60,6 +60,10 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Notifications
@@ -116,6 +120,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -1637,65 +1642,152 @@ fun AdhkarManagerCard(palette: Palette) {
     val ctx = LocalContext.current
     var mode by remember { mutableStateOf("morning") }
     var version by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
     var newText by remember { mutableStateOf("") }
     var newCount by remember { mutableIntStateOf(1) }
     @Suppress("UNUSED_EXPRESSION") version
-    val items = AdhkarStore.list(ctx, mode)
+    val all = AdhkarStore.list(ctx, mode)
+    val items = if (query.isBlank()) all else all.filter {
+        it.title(mode).contains(query.trim()) || it.text(mode).contains(query.trim())
+    }
     SoftCard(palette) {
-        CardHead(palette, Icons.Filled.Spa, "أذكار الصباح والمساء", AdhkarStore.SOURCE)
-        Spacer(Modifier.height(10.dp))
-        WrapChips(palette, listOf("الصباح", "المساء"),
-            selected = { (it == 0) == (mode == "morning") }) { i ->
-            mode = if (i == 0) "morning" else "evening"
-        }
-        Spacer(Modifier.height(8.dp))
-        Text("رتّب بالأسهم، عدّل العدد، أو احذف من قائمتك.",
-            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
-        items.forEachIndexed { index, item ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(item.text, style = MaterialTheme.typography.bodyMedium,
-                        color = palette.onSky, maxLines = 2)
-                    Text("العدد: ${item.repeat}" + if (item.custom) " • خاص" else "",
-                        style = MaterialTheme.typography.labelMedium, color = palette.accent)
-                }
-                IconButton(onClick = { AdhkarStore.move(ctx, mode, item.id, -1); version++ },
-                    enabled = index > 0) {
-                    Icon(Icons.Filled.KeyboardArrowUp, "تقديم", tint = palette.onSkyMuted,
-                        modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { AdhkarStore.move(ctx, mode, item.id, 1); version++ },
-                    enabled = index < items.lastIndex) {
-                    Icon(Icons.Filled.KeyboardArrowDown, "تأخير", tint = palette.onSkyMuted,
-                        modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = {
-                    AdhkarStore.setCount(ctx, item.id, (item.repeat - 1).coerceAtLeast(1)); version++
-                }) { Icon(Icons.Filled.Remove, "إنقاص العدد", tint = palette.accent,
-                    modifier = Modifier.size(18.dp)) }
-                IconButton(onClick = {
-                    AdhkarStore.setCount(ctx, item.id, item.repeat + 1); version++
-                }) { Icon(Icons.Filled.Add, "زيادة العدد", tint = palette.accent,
-                    modifier = Modifier.size(18.dp)) }
-                IconButton(onClick = {
-                    if (item.custom) AdhkarStore.deleteCustom(ctx, item.id)
-                    else AdhkarStore.hide(ctx, item.id)
-                    version++
-                }) { Icon(Icons.Filled.Delete, "حذف", tint = Color(0xFFFF6B6B),
-                    modifier = Modifier.size(18.dp)) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                CardHead(palette, Icons.Filled.Spa, "أذكار الصباح والمساء", AdhkarStore.SOURCE)
+            }
+            IconButton(onClick = { editing = !editing }) {
+                Icon(if (editing) Icons.Filled.Done else Icons.Filled.Edit,
+                    if (editing) "إنهاء التعديل" else "تعديل القائمة",
+                    tint = palette.accent, modifier = Modifier.size(22.dp))
             }
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(value = newText, onValueChange = { newText = it },
-            placeholder = { Text("ذكر خاص تضيفه بنفسك…") },
+        WrapChips(palette, listOf("الصباح", "المساء"),
+            selected = { (it == 0) == (mode == "morning") }) { i ->
+            mode = if (i == 0) "morning" else "evening"; expandedId = null
+        }
+        Spacer(Modifier.height(8.dp))
+        WrapChips(palette, listOf("المجموعة الكاملة", "مختصرة"),
+            selected = { (it == 1) == AdhkarStore.isShort(ctx) }) { i ->
+            AdhkarStore.setShort(ctx, i == 1); version++
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = query, onValueChange = { query = it },
+            placeholder = { Text("ابحث في الأذكار…") }, singleLine = true,
+            leadingIcon = { Icon(Icons.Filled.Search, null, tint = palette.onSkyMuted) },
+            trailingIcon = if (query.isEmpty()) null else ({
+                IconButton(onClick = { query = "" }) {
+                    Icon(Icons.Filled.Close, "مسح البحث", tint = palette.onSkyMuted)
+                }
+            }),
             shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
             modifier = Modifier.fillMaxWidth())
-        SliderRow(palette, "عدد الذكر الخاص", "$newCount", newCount, 1, 100) { newCount = it }
-        PrimaryBtn(palette, "إضافة الذكر الخاص", Icons.Filled.Check) {
-            if (newText.isNotBlank()) {
-                AdhkarStore.addCustom(ctx, newText.trim(), newCount, mode)
-                newText = ""; version++
+        Spacer(Modifier.height(6.dp))
+        Text("${items.size} ذكرًا • اضغط الذكر لعرضه كاملًا",
+            style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        items.forEachIndexed { index, item ->
+            val expanded = expandedId == item.id
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.primary.copy(alpha = 0.10f))
+                .bounceClick { expandedId = if (expanded) null else item.id }
+                .padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(30.dp).clip(CircleShape)
+                        .background(palette.primary.copy(alpha = 0.25f)),
+                        contentAlignment = Alignment.Center) {
+                        Text("${index + 1}", style = MaterialTheme.typography.labelLarge,
+                            color = palette.accent)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(item.title(mode) + if (item.custom) " (خاص)" else "",
+                        style = MaterialTheme.typography.titleMedium, color = palette.onSky,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.clip(RoundedCornerShape(50))
+                        .background(palette.accent.copy(alpha = 0.18f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text("×${item.repeat}", style = MaterialTheme.typography.labelLarge,
+                            color = palette.accent)
+                    }
+                    Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        if (expanded) "طي الذكر" else "عرض الذكر كاملًا",
+                        tint = palette.onSkyMuted, modifier = Modifier.size(20.dp))
+                }
+                if (expanded) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(item.text(mode), style = MaterialTheme.typography.bodyLarge,
+                        color = palette.onSky)
+                }
+                if (editing) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { AdhkarStore.move(ctx, mode, item.id, -1); version++ },
+                            enabled = index > 0) {
+                            Icon(Icons.Filled.KeyboardArrowUp, "تقديم",
+                                tint = palette.onSkyMuted, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = { AdhkarStore.move(ctx, mode, item.id, 1); version++ },
+                            enabled = index < items.lastIndex) {
+                            Icon(Icons.Filled.KeyboardArrowDown, "تأخير",
+                                tint = palette.onSkyMuted, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = {
+                            AdhkarStore.setCount(ctx, mode, item.id,
+                                (item.repeat - 1).coerceAtLeast(1)); version++
+                        }) {
+                            Icon(Icons.Filled.Remove, "إنقاص العدد",
+                                tint = palette.accent, modifier = Modifier.size(20.dp))
+                        }
+                        Text("العدد ${item.repeat}",
+                            style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                        IconButton(onClick = {
+                            AdhkarStore.setCount(ctx, mode, item.id, item.repeat + 1); version++
+                        }) {
+                            Icon(Icons.Filled.Add, "زيادة العدد",
+                                tint = palette.accent, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = {
+                            if (item.custom) AdhkarStore.deleteCustom(ctx, item.id)
+                            else AdhkarStore.hide(ctx, item.id)
+                            version++
+                        }) {
+                            Icon(Icons.Filled.Delete, "حذف من قائمتك",
+                                tint = Color(0xFFFF6B6B), modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("لا نتائج، جرّب كلمة أخرى.",
+                style = MaterialTheme.typography.bodyMedium, color = palette.onSkyMuted)
+        }
+        if (editing) {
+            Spacer(Modifier.height(12.dp))
+            if (AdhkarStore.hiddenCount(ctx) > 0) {
+                PrimaryBtn(palette, "استرجاع المحذوفة (${AdhkarStore.hiddenCount(ctx)})",
+                    Icons.Filled.Refresh) { AdhkarStore.restoreHidden(ctx); version++ }
+                Spacer(Modifier.height(10.dp))
+            }
+            OutlinedTextField(value = newText, onValueChange = { newText = it },
+                placeholder = { Text("ذكر خاص تضيفه بنفسك…") },
+                shape = RoundedCornerShape(16.dp), colors = fieldColors(palette),
+                modifier = Modifier.fillMaxWidth())
+            SliderRow(palette, "عدد الذكر الخاص", "$newCount", newCount, 1, 100) {
+                newCount = it
+            }
+            PrimaryBtn(palette, "إضافة الذكر الخاص", Icons.Filled.Check) {
+                if (newText.isNotBlank()) {
+                    AdhkarStore.addCustom(ctx, newText.trim(), newCount, mode)
+                    newText = ""; version++
+                }
             }
         }
     }
